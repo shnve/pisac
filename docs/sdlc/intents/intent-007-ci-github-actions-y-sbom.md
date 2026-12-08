@@ -37,7 +37,7 @@ Dotar a los repositorios institucionales públicos `shnve/ping-api` y `shnve/pin
    - **Job 1 — Secret Scanning:** ejecución de `gitleaks` contemplando `.gitleaksignore` (o configuración explícita) únicamente si fuera necesario excluir los 2 JWT expirados de prueba del año 2021 heredados en `src/app/auth/auth.service.spec.ts` documentados en `Informe_Revision_Seguridad_PISAC.md` §4.4 (sin silenciar reglas generales).
    - **Job 2 — Lint, Test, Prod Build & SBOM (Ubuntu + Node 20.15.x LTS + caché `npm ci`):**
      - `npm ci` estricto desde `package-lock.json`.
-     - `npm run lint` (ESLint TypeScript + plantillas Angular).
+     - `npm run lint` (ESLint TypeScript + plantillas Angular; *nota preventiva `M-02`: definir en `spec-007` el manejo de los 37 errores heredados del SHOM sin romper contratos `@Input`/`@Output` existentes*).
      - `npm run ci:test` (Karma + `ChromeHeadless` sobre las `303+` specs).
      - `npm run build:prod` (verificando además que no se emitan archivos `*.map` en `dist/ping-web/`).
      - Generación de **SBOM CycloneDX** con `@cyclonedx/cyclonedx-npm` (`--omit dev`) y carga como artefacto del workflow.
@@ -76,3 +76,4 @@ Dotar a los repositorios institucionales públicos `shnve/ping-api` y `shnve/pin
 
 1. ¿Incluimos también un paso informativo/bloqueante de **Trivy** (`aquasecurity/trivy-action` con `--severity CRITICAL` e `--ignore-unfixed`) dentro de los workflows de `ping-api` y `ping-web` para cumplir simultáneamente la verificación automática de `0.4b` en cada PR futuro?
 2. En `ping-web/karma-ci.conf.js`, revisar si las banderas de `ChromeHeadless` (`--no-sandbox`, `--headless`, `--disable-gpu`) requieren ajuste menor para correr de forma 100 % estable en runners `ubuntu-latest` de GitHub Actions (p. ej. quitar `--remote-debugging-port=9222` o `debug: true` si causara colisión).
+3. **Criterio de `npm run lint` frente a deuda heredada (`M-02` detectado en `04-review-deploy` de `intent-001`):** definir en `spec-007` cómo tratar los 37 errores preexistentes del código original del SHOM (`@angular-eslint/no-output-on-prefix`, `@angular-eslint/no-input-rename` y `@angular-eslint/component-class-suffix` en 21 archivos históricos), p. ej. degradando esas reglas puntuales a `warn` en `.eslintrc.json` para que el pipeline falle con `exit 1` únicamente ante errores nuevos sin alterar contratos de plantillas existentes.

@@ -31,6 +31,8 @@ Cerrar de forma definitiva la brecha **P0 (`2A.2`)** en `ping-web` eliminando el
 3. **Limpieza de deuda técnica en `AuthService` y `environment.default.ts` (`B.3`):**
    - Eliminar el método defectuoso y sin uso `AuthService.getNonExpiredToken()` (o unificar toda obtención de token vigente a través de `ApiInterceptor` + `refreshAccessToken()`).
    - Actualizar en `src/environments/environment.default.ts` las rutas residuales `downloadS124: 'nw/v1/Get_NW_Message'` y `downloadS124Messages: 'nw/v1/Get_NW_Messages'` a `nw/v2/...` (o retirarlas si fueron reemplazadas íntegramente por `downloadS124ExchangeSet`), verificando sus referencias en `src/app/`.
+4. **Destrabe preventivo de `npm run ci:test` (`M-02` detectado en `04-review-deploy` de `intent-001`):**
+   - Completar en `ping-web/src/shom2-dummy.ts` las 5 firmas stub faltantes (`CartoLayer` con constructor `(...args: any[])`, tipo/constante `ToolKey`, constantes `FEATURE_PROPERTY_DIFFERENCE` y `FEATURE_PROPERTY_NATURE`, y `getSphereRadius(arg?)`) —junto con el ajuste mínimo del mock heredado en `geometries-form.component.spec.ts` si aplica— para que `tsconfig.spec.json` compile limpio y `npm run ci:test` corra en verde.
 
 ### 2.2 Fuera de alcance
 - Introducción de un servidor BFF (*Backend-For-Frontend*) con estado de sesión en `ping-api` (rompería la arquitectura `STATELESS` actual de `PingApiKeycloakSecurityConfig`).
@@ -41,7 +43,7 @@ Cerrar de forma definitiva la brecha **P0 (`2A.2`)** en `ping-web` eliminando el
 
 | Componente | Rama Base / Integración | Archivos / Rutas Clave |
 | :--- | :--- | :--- |
-| **`ping-web`** | **`release/v1.1.0`** *(rama de trabajo ej. `feat/v1.1-auth-tokens-memoria` -> PR/merge a `release/v1.1.0`)* | `src/app/auth/auth.service.ts`, `src/app/auth/auth.service.spec.ts`, `src/app/auth/session-activity.service.ts`, `src/app/interceptors/api.interceptor.ts`, `src/app/components/pages/redirect-after-authentication/`, `src/app/app.module.ts` (`APP_INITIALIZER` si aplica), `src/environments/environment.default.ts`, `package.json` |
+| **`ping-web`** | **`release/v1.1.0`** *(rama de trabajo ej. `feat/v1.1-auth-tokens-memoria` -> PR/merge a `release/v1.1.0`)* | `src/app/auth/auth.service.ts`, `src/app/auth/auth.service.spec.ts`, `src/app/auth/session-activity.service.ts`, `src/app/interceptors/api.interceptor.ts`, `src/app/components/pages/redirect-after-authentication/`, `src/app/app.module.ts` (`APP_INITIALIZER` si aplica), `src/environments/environment.default.ts`, `src/shom2-dummy.ts`, `package.json` |
 
 ---
 

@@ -173,3 +173,8 @@ docker compose up -d
 5. **Controles de supervisión humana (AI-Native SDLC):**
    - **PROHIBIDO** ejecutar `git push`, `git merge` hacia `main`, `git reset --hard`, `git checkout -- .` o `git push --force` sin instrucción o confirmación explícita del usuario.
    - En PowerShell 5.1 (Windows), no encadenar comandos Git con `&&` ni `||`; usar comandos separados o `; if ($LASTEXITCODE -eq 0) { ... }`.
+
+## Infraestructura, Docker y Scripts
+- **Docker Compose:** No usar el atributo obsoleto `version:`; fijar tags inmutables (evitar `:latest` en archivos de producción) y aislar puertos internos (`127.0.0.1` o red interna Docker).
+- **Scripts `.sh`:** Guardar siempre con finales de línea **LF** y permiso ejecutable en Git (`100755` vía `git update-index --chmod=+x`).
+- **Secretos en CLI:** Pasar contraseñas a `openssl`, `keytool` o scripts mediante variables de entorno (`env:` / `-storepass:env`), nunca como argumentos en claro en la línea de comandos.

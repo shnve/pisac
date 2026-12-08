@@ -8,3 +8,6 @@ package.json
 package-lock.json
 # Configuración local del agente de IA (no es parte del proyecto)
 .agyignore
+logs_prod/
+logs_produccion/
+scripts-locales/

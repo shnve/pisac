@@ -4,7 +4,7 @@
 - **Intent origen:** [intent-002-endurecimiento-api-perimetro-y-resiliencia.md](../intents/intent-002-endurecimiento-api-perimetro-y-resiliencia.md)
 - **Plan asociado:** [plan-002-endurecimiento-api-perimetro-y-resiliencia.md](../plans/plan-002-endurecimiento-api-perimetro-y-resiliencia.md)
 - **Versión objetivo:** PISAC `v1.1.0`
-- **Estado:** `DRAFT_FOR_REVIEW` *(Puerta humana previa a implementación — rev. 2 con lista blanca de caracteres especiales en contraseñas)*
+- **Estado:** `COMPLETED` *(implementado y auditado en `/04-review-deploy`; ajustes M1, M2, B1, B2, B5, B6 y B7 aplicados; commits locales sin push)*
 - **Entregables `v1.1` y hallazgos cubiertos:** `V11-12`, `V11-13` *(Checklist `1.8` / `1.9`)*, `V11-14` *(Checklist `1.11a`)*, `V11-15` *(Checklist `1.4` / `6.2b` / `Seg-17` + lista blanca de caracteres especiales en contraseñas)*, `A.2`, `A.3`
 - **Impacto Multi-Submódulo (actualizado en rev. 2):**
   - **`ping-api`** (**`release/v1.1.0`**, HEAD actual en `5336d9a`, preservando `f40d24e`): seguridad `/internal/**`, `application.yml`, `SmtpEmailService`, `ExternalUrlSafetyValidator`, `@ValidPassword` en DTOs, `ping-api.service`, `keycloak-seguridad-sesion.sh` y tema de Keycloak `db/keycloak-themes/pisac/login/`.

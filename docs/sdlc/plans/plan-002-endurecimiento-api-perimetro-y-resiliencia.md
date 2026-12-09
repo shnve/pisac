@@ -3,7 +3,7 @@
 - **ID de Plan:** `plan-002-endurecimiento-api-perimetro-y-resiliencia`
 - **Spec asociada:** [spec-002-endurecimiento-api-perimetro-y-resiliencia.md](../specs/spec-002-endurecimiento-api-perimetro-y-resiliencia.md)
 - **Intent origen:** [intent-002-endurecimiento-api-perimetro-y-resiliencia.md](../intents/intent-002-endurecimiento-api-perimetro-y-resiliencia.md)
-- **Estado:** `WAITING_HUMAN_APPROVAL` *(rev. 2 — incluye alcance sobre `ping-web`, `ping-api` y tema/script de Keycloak; no ejecutar hasta visto bueno final)*
+- **Estado:** `COMPLETED` *(ejecutado: ping-web 42c78d9, ping-api ajustado tras auditoria, punteros registrados en la raiz; sin git push)*
 
 ---
 

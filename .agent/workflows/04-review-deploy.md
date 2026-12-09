@@ -6,6 +6,12 @@ description: Ejecuta la Etapa 5 (Auditoría cruzada de seguridad, arquitectura OH
 
 Actúa como auditor técnico y de seguridad independiente. Audita el estado completo de los cambios (incluyendo cambios sin commitear si existen) tanto en el meta-repositorio `pisac` como en cada submódulo afectado (`ping-api`, `ping-web`, `docs-internos`) contra su rama base (`release/v1.1.0` en submódulos o `main` según indique el spec), el `spec-XXX.md`, el `plan-XXX.md`, `.agent/rules/arquitectura.md` y `.agent/rules/convenciones.md`.
 
+## Economía de Contexto en Auditoría (Obligatorio)
+- **Mapeo antes de leer:** Empieza siempre con `git status --short` y `git diff --stat` (por submódulo afectado) para acotar el alcance real antes de inspeccionar código.
+- **Diffs dirigidos:** Revisa el diff archivo por archivo (`git diff -U3 -- <archivo>`) y lee rangos puntuales solo si falta contexto; **no** leas completos archivos extensos (`es.json`, `en.json`, `application.yml`, `pom.xml`, `package-lock.json`) ni submódulos sin cambios.
+- **Validaciones rápidas, no re-ejecución pesada:** Prioriza verificaciones estáticas ligeras (`git ls-files --stage` para permisos `100755`, comprobación LF, `bash -n`, `grep` de secretos/patrones). Evita re-ejecutar `mvn clean test` o `npm run build:prod` completos si el reporte de Etapa 4 ya aporta evidencia fresca del mismo hash de commit, salvo que detectes una inconsistencia.
+- **Reporte compacto:** No pegues fragmentos largos de código ni repitas el texto del `spec`; limita la salida al resumen por eje, la lista de hallazgos accionables (`submódulo/archivo:línea`) y el dictamen.
+
 Revisa estrictamente los siguientes 5 ejes:
 
 1. **Cumplimiento del Spec y Alcance:**

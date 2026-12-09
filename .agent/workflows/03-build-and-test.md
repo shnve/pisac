@@ -6,6 +6,11 @@ description: Ejecuta las Etapas 3 y 4 (Implementación y Pruebas) de un spec/plan
 
 Implementa estrictamente el `spec-XXX.md` y el `plan-XXX.md` indicados por el usuario, cumpliendo en todo momento `.agent/rules/arquitectura.md` y `.agent/rules/convenciones.md`.
 
+## Economía de Contexto (Obligatorio)
+- Usa búsquedas dirigidas (`grep`) y lee únicamente rangos de líneas relevantes; evita leer completos archivos extensos (`es.json`, `en.json`, `application.yml`, `pom.xml`).
+- Ejecuta comandos de build/test en modo compacto (`mvn -q test`, `npm run build:prod -- --progress=false`) y revisa trazas completas solo ante fallo.
+- Si el plan abarca más de un submódulo, ejecuta únicamente el submódulo solicitado en esta sesión y detente tras el commit local.
+
 ## 1. Preparación y Validación de Ramas
 - Verifica con `git branch --show-current` y `git status` el estado de cada submódulo afectado (`ping-web`, `ping-api`, `docs-internos`) y de la raíz (`pisac`).
 - Confirma que los submódulos de código estén sobre la rama base indicada en el spec (por defecto `release/v1.1.0`) y **no** en `detached HEAD`.

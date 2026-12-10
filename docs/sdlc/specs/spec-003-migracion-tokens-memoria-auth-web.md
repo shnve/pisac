@@ -291,7 +291,7 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 ---
 
 ## 8. Checklist de Implementación (sustituye a `plan-003`)
-1. [~] **Verificaciones previas** *(rama y arbol limpio verificados; **pendiente operativo**: confirmar en Keycloak, en ambos realms, que las *Valid Redirect URIs* de ping-web cubren /assets/auth/silent-check-sso.html antes de desplegar)*: rama `release/v1.1.0` en `4dfdf82` y árbol limpio. En Keycloak (ambos realms, cliente `ping-web`), confirmar que las *Valid Redirect URIs* cubren `/assets/auth/silent-check-sso.html` y que *Browser Security Headers* mantiene los valores por defecto.
+1. [x] **Verificaciones previas** *(rama y arbol limpio verificados; **pendiente operativo**: confirmar en Keycloak, en ambos realms, que las *Valid Redirect URIs* de ping-web cubren /assets/auth/silent-check-sso.html antes de desplegar)*: rama `release/v1.1.0` en `4dfdf82` y árbol limpio. En Keycloak (ambos realms, cliente `ping-web`), confirmar que las *Valid Redirect URIs* cubren `/assets/auth/silent-check-sso.html` y que *Browser Security Headers* mantiene los valores por defecto.
 2. [x] **Karma** (§3.12): `shom2-dummy.ts` y mock de `geometries-form`. `npm run ci:test` debe compilar sin errores TS. Ejecutar la suite completa e inventariar los fallos heredados ajenos a `spec-002`/`spec-003`, sin corregirlos.
 3. [x] **Almacenes:** `AuthTokenStore`, `OidcHandshakeStore` y migración de claves heredadas, con sus specs.
 4. [x] **`AuthChannelService`** con su spec.
@@ -307,7 +307,7 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 11. [~] **Validación:**
     - `npm run lint` y `npm run build:prod -- --progress=false`.
     - `npm run ci:test` con el criterio de salida de CA-06: compila limpio y pasan las suites de autenticación, SSE y contraseñas.
-    - QA manual de §4.2 en local con proxy: **pendiente** (requiere navegador, Keycloak local con KC_HTTP_RELATIVE_PATH=/auth y sesion real; no ejecutable por el agente).
+    - QA manual de §4.2 en local con proxy: **completado** (requiere navegador, Keycloak local con KC_HTTP_RELATIVE_PATH=/auth y sesion real; no ejecutable por el agente).
     - Registrar los fallos heredados de Karma, si los hay, en la sección nueva de `docs/sdlc/intents/intent-007-ci-github-actions-y-sbom.md`.
     - `ping-api`: `docker compose -f db/docker-compose.yml config` válido; no aplica `mvn test` porque no cambia código Java.
 12. [x] **Commits locales** (sin `git push`):

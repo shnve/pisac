@@ -8,7 +8,7 @@
 - **Entregables y hallazgos cubiertos:** `V11-11` *(Checklist de Seguridad v2 `2A.2`, P0)*, `A.1`, `B.3`, deuda `M-02` *(Karma)*
 - **Impacto Multi-Submódulo:**
   - **`ping-web`** (`release/v1.1.0`): **todo el cambio funcional**. HEAD actual: **`4dfdf82`**, no `42c78d9`. Encima de `42c78d9` solo está el *cherry-pick* del hotfix PDF v1.0.3, que no toca autenticación. Se preservan `9b96d27` (no auto-aprobación) y `42c78d9` (política de contraseñas).
-  - **`ping-api`**: solo **configuración de desarrollo local**, en exactamente dos archivos: `db/docker-compose.yml` y `db/.env.example` (**D-8**, aprobada). No cambia código Java ni configuración de producción.
+  - **`ping-api`**: solo **configuración de desarrollo local**, en exactamente tres archivos: `db/docker-compose.yml`, `db/.env.example` y `.env.example` (raíz) (**D-8**, aprobada; el tercero fue autorizado explícitamente en la auditoría `/04-review-deploy` del 2026-12-10). No cambia código Java ni configuración de producción.
   - **Meta-repositorio `pisac` (`main`):** este artefacto SDLC y los punteros al cierre.
 
 ---
@@ -23,8 +23,8 @@
 | **D-4** | **Destrabe de Karma (`M-02`)** | **Aprobada** | Se completan las firmas *stub* de `src/shom2-dummy.ts` y se ajusta un mock heredado en `geometries-form.component.spec.ts`. `npm run ci:test` debe compilar y ejecutar las suites nuevas de autenticación, además de `password-policy.spec.ts` y `reset-password.component.spec.ts`. |
 | **D-5** | **Realm del fallback `prompt=none`** | **Aprobada** | Se mantiene `pisac_has_session=1` y se añade la clave no sensible `localStorage.pisac_session_realm` (`ping-pro` o `ping-public`, sin datos personales ni tokens). Se escribe al establecer la sesión y **se borra junto con la bandera** en `logout` y ante `login_required` o `interaction_required` (también `consent_required` y `account_selection_required`). Indica el realm de `prompt=none` y el tiempo de inactividad (10 o 30 min) antes de tener token. Si falta la clave pero la bandera existe, se usa `ping-pro` y 10 min (el más restrictivo). |
 | **D-6** | **Dependencia `crypto-js`** | **Aprobada** *(hallazgo)* | **Se conserva** en `package.json`. `src/app/auth/pkce.ts` la usa para el SHA-256 síncrono del PKCE en servidores HTTP sin TLS, donde no existe `crypto.subtle`. Es un uso legítimo, así que se cumple la condición del intent («si no tiene otros usos»). Sí se **eliminan** sus imports en `auth.service.ts` y `api.interceptor.ts`, es decir, el cifrado AES ilusorio con la clave `'XXXX'`. |
-| **D-7** | **Errores transitorios del fallback** | **Aprobada** | Casos: *timeout* del iframe (**4 s**), error de red, 5xx o 429. En esa carga de página se sigue como pública, **pero se conserva la bandera** para reintentar en la próxima carga, y se emite `console.warn` sin datos sensibles. No se muestra ningún aviso: si el usuario pulsa «Iniciar sesión», Keycloak completa el SSO sin pedir credenciales. |
-| **D-8** | **Keycloak de desarrollo bajo `/auth`** | **Aprobada** *(solo desarrollo)* | El proxy `/auth` exige que el Keycloak local también sirva bajo `/auth`. Si no, la ruta de las cookies (`/realms/<realm>/` frente a `/auth/realms/<realm>/`) no coincide y el iframe nunca envía `KEYCLOAK_IDENTITY`. Se tocan **únicamente** dos archivos de desarrollo de `ping-api`: (1) `db/docker-compose.yml`, donde el servicio Keycloak recibe `KC_HTTP_RELATIVE_PATH=/auth`, igual que `docker-compose.keycloak-prod.yml` L66; (2) `db/.env.example`, donde `PING_SERVICES_URL` (L4) pasa a `http://localhost:8180/auth`. **No** se toca configuración de producción (`docker-compose.keycloak-prod.yml`, `application.yml`, `ping-api.service`, Nginx). |
+| **D-7** | **Errores transitorios del fallback** | **Aprobada** | Casos: *timeout* del iframe (**3 s**), error de red, 5xx o 429. En esa carga de página se sigue como pública, **pero se conserva la bandera** para reintentar en la próxima carga, y se emite `console.warn` sin datos sensibles. No se muestra ningún aviso: si el usuario pulsa «Iniciar sesión», Keycloak completa el SSO sin pedir credenciales. |
+| **D-8** | **Keycloak de desarrollo bajo `/auth`** | **Aprobada** *(solo desarrollo)* | El proxy `/auth` exige que el Keycloak local también sirva bajo `/auth`. Si no, la ruta de las cookies (`/realms/<realm>/` frente a `/auth/realms/<realm>/`) no coincide y el iframe nunca envía `KEYCLOAK_IDENTITY`. Se tocan **únicamente** tres archivos de desarrollo de `ping-api`: (1) `db/docker-compose.yml`, donde el servicio Keycloak recibe `KC_HTTP_RELATIVE_PATH=/auth`, igual que `docker-compose.keycloak-prod.yml` L66; (2) `db/.env.example`, donde `PING_SERVICES_URL` (L4) pasa a `http://localhost:8180/auth`; (3) `.env.example` (raíz), con el mismo cambio, autorizado explícitamente en la auditoría `/04-review-deploy` (2026-12-10) para mantener paridad con el `.env` que lee Spring Boot. **No** se toca configuración de producción (`docker-compose.keycloak-prod.yml`, `application.yml`, `ping-api.service`, Nginx). |
 
 ---
 
@@ -137,8 +137,8 @@
 7. **Resultado del fallback:**
    - *Éxito:* `usersApi.me(token)` y luego `establishSession`.
    - `login_required` o `interaction_required` (y también `consent_required` o `account_selection_required`): se borran `pisac_has_session` y `pisac_session_realm` y se sigue como pública.
-   - *Transitorio* (*timeout* de 4 s, red, 5xx, 429): aplica D-7. Se conservan ambas claves, sin alertas ni toasts, y se emite un `console.warn` sin datos sensibles.
-8. **Tope global** de la inicialización: unos **4,5 s**. Al vencer, se sigue como pública (D-7).
+   - *Transitorio* (*timeout* de 3 s, red, 5xx, 429): aplica D-7. Se conservan ambas claves, sin alertas ni toasts, y se emite un `console.warn` sin datos sensibles.
+8. **Tope global** de la inicialización: unos **6 s** (ajustado en la auditoría `/04-review-deploy`, L-1). Al vencer, se sigue como pública (D-7).
 
 ### 3.5 Fallback silencioso `prompt=none` (iframe mismo origen)
 - **URL** (plantilla nueva `keycloak.urlSilentLogin` en `environment.default.ts`):
@@ -197,12 +197,14 @@
   ```
 - **`angular.json`:** en `serve.configurations.local` se añade `"proxyConfig": "proxy.conf.json"`.
 - **`environment.local.ts`:** `keycloak.rootUrl: 'http://localhost:4200/auth'`.
-- **Fuera de `ping-web`** (D-8 aprobada, solo desarrollo, **exactamente dos archivos**):
+- **Fuera de `ping-web`** (D-8 aprobada, solo desarrollo, **exactamente tres archivos**; el tercero autorizado en la auditoría `/04-review-deploy` del 2026-12-10):
   - `ping-api/db/docker-compose.yml`, servicio Keycloak: `KC_HTTP_RELATIVE_PATH=/auth`.
   - `ping-api/db/.env.example` L4: `PING_SERVICES_URL=http://localhost:8180/auth`, con un comentario breve que remite al proxy `/auth` de `ping-web`.
+  - `ping-api/.env.example` (raíz) L4: el mismo cambio (`PING_SERVICES_URL=http://localhost:8180/auth`), autorizado explícitamente.
   - Con `changeOrigin: true`, Keycloak (`start-dev`, *hostname* dinámico) emite `iss = http://localhost:8180/auth/realms/<realm>`, que coincide con `ping.keycloak.server-url` del backend.
   - Las cookies con ruta `/auth/realms/<realm>/` sirven tanto para `:4200` como para `:8180`, porque las cookies no se aíslan por puerto.
-  - **Nota:** `ping-api/.env.example` (raíz, L4) también declara `PING_SERVICES_URL=http://localhost:8180`, y Spring Boot lee el `.env` de la raíz de `ping-api`. Queda **fuera** del alcance aprobado y no se modifica. Quien desarrolle debe usar `PING_SERVICES_URL=http://localhost:8180/auth` en su `ping-api/.env` local (no versionado). Alinear ese `.env.example` requeriría una autorización aparte.
+  - **Nota (L-6):** Spring Boot lee el `.env` de la raíz de `ping-api` y el valor por defecto de `application.yml` (`http://localhost:8180`) no se modifica (es configuración de producción). Quien desarrolle debe usar `PING_SERVICES_URL=http://localhost:8180/auth` en su `ping-api/.env` local (no versionado); los dos `.env.example` ya lo traen.
+  - **Nota (L-4):** `navigator.locks` (Web Locks API) solo existe en contextos seguros (HTTPS o `localhost`). En un servidor HTTP sin TLS, `withRefreshLock` ejecuta la tarea sin lock y no hay coordinación entre pestañas; la recuperación por `invalid_grant` (pestañas hermanas y luego `prompt=none`) lo compensa, a costa de algún iframe adicional. Es un caso no recomendado en producción.
 
 ### 3.11 Limpieza `B.3`
 - Se elimina `getNonExpiredToken()`.
@@ -260,7 +262,7 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 - **`convenciones.md` §1.3:** comillas simples, 2 espacios, alias `@app/*` y `@env/*`, y suscripciones cerradas (`take(1)` / `takeUntil`).
 - **`convenciones.md` §1.1:** el cambio no añade cadenas visibles. Si se añadiera alguna, iría con la misma clave en `es.json` y `en.json`.
 - **`convenciones.md` §3.4:** se elimina la pseudo-clave `'XXXX'` de `environment*.ts`, sin secretos nuevos. El build sigue con `--source-map=false`.
-- **`convenciones.md` §5:** commits en `release/v1.1.0` de `ping-web` y de `ping-api` (solo los dos archivos de desarrollo de D-8), de adentro hacia afuera, sin `git push`.
+- **`convenciones.md` §5:** commits en `release/v1.1.0` de `ping-web` y de `ping-api` (solo los tres archivos de desarrollo de D-8), de adentro hacia afuera, sin `git push`.
 
 ---
 
@@ -279,7 +281,7 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 | ID | Riesgo | Mitigación |
 | :-- | :--- | :--- |
 | R-1 | Varias cadenas de refresh en la misma sesión de cliente con `revokeRefreshToken=true` | *Lock* único, hidratación previa por canal, recuperación ante `invalid_grant` y caso QA-07. |
-| R-2 | Inicialización bloqueada hasta unos 4,5 s si Keycloak no responde | Solo afecta a quien tiene bandera; tope estricto y D-7. |
+| R-2 | Inicialización bloqueada hasta unos 6 s si Keycloak no responde | Solo afecta a quien tiene bandera; tope estricto y D-7. |
 | R-3 | Un script del mismo origen (p. ej. `/swagger-ui/`) podría escuchar el canal | Swagger UI es contenido estático confiable. El riesgo equivale a un XSS sobre la memoria; se documenta. |
 | R-4 | Usuarios con sesión al momento del despliegue | Un único clic en «Iniciar sesión»; la cookie SSO evita pedir credenciales. |
 | R-5 | *Redirect URI* de la página silenciosa no registrada | Verificación previa (§8, paso 1); sin ella, el fallback devuelve error y se sigue como pública. |
@@ -300,7 +302,7 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 9. [x] **Limpieza `B.3`:** `nw/v2`, eliminar `localStorageKey` y `getNonExpiredToken`; comprobar con `grep` el criterio CA-05.
 10. [x] **Desarrollo local:**
     - `ping-web`: `proxy.conf.json` (nuevo), `angular.json` (`serve.configurations.local.proxyConfig`) y `environment.local.ts` (`rootUrl: 'http://localhost:4200/auth'`).
-    - `ping-api` (D-8, **solo estos dos archivos**, commit aparte): `db/docker-compose.yml` (servicio Keycloak con `KC_HTTP_RELATIVE_PATH=/auth`) y `db/.env.example` (L4 `PING_SERVICES_URL=http://localhost:8180/auth` con comentario). Se conservan UTF-8 y LF y no se toca ningún archivo de producción.
+    - `ping-api` (D-8, **solo estos tres archivos**, commit aparte): `db/docker-compose.yml` (servicio Keycloak con `KC_HTTP_RELATIVE_PATH=/auth`), `db/.env.example` y `.env.example` (raíz) (L4 `PING_SERVICES_URL=http://localhost:8180/auth` con comentario). Se conservan UTF-8 y LF y no se toca ningún archivo de producción.
     - Recrear el contenedor Keycloak local (`docker compose up -d keycloak`) y verificar `http://localhost:4200/auth/realms/ping-pro/.well-known/openid-configuration` a través del proxy.
 11. [~] **Validación:**
     - `npm run lint` y `npm run build:prod -- --progress=false`.
@@ -326,7 +328,7 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 | :-: | :--- | :--- |
 | 1 | **D-5** realm del fallback | **Aprobado** usar la clave no sensible `pisac_session_realm`. Se borra junto con `pisac_has_session` en `logout` y ante `login_required` o `interaction_required` (§1, §3.4, §3.7). |
 | 2 | **D-7** errores transitorios | **Aprobado** conservar la bandera, y también el realm, sin alertas ante *timeout*, red, 5xx o 429 (§3.4). |
-| 3 | **D-8** Keycloak local bajo `/auth` | **Aprobado**, tocando **únicamente** `ping-api/db/docker-compose.yml` y `ping-api/db/.env.example` (solo desarrollo), junto con el proxy `/auth` de `ping-web`. Sin cambios en producción (§3.10, §8 paso 10). |
+| 3 | **D-8** Keycloak local bajo `/auth` | **Aprobado**, tocando **únicamente** `ping-api/db/docker-compose.yml`, `ping-api/db/.env.example` y `ping-api/.env.example` (solo desarrollo; el tercero autorizado el 2026-12-10), junto con el proxy `/auth` de `ping-web`. Sin cambios en producción (§3.10, §8 paso 10). |
 | 4 | Fallos heredados de Karma | **No se corrigen** los fallos de ejecución preexistentes ajenos a `spec-002`/`spec-003`. Criterio de salida: compilación limpia más todas las specs de autenticación, SSE y contraseñas en verde. Los fallos ajenos se anotan brevemente en `intent-007` (§3.12, CA-06). |
 
-**Observación abierta (no bloquea):** `ping-api/.env.example` de la raíz también declara `PING_SERVICES_URL` sin `/auth` y queda sin modificar por alcance (§3.10). Si se desea alinearlo, hace falta una autorización aparte.
+**Resuelta (auditoría `/04-review-deploy`, M-1):** `ping-api/.env.example` de la raíz se alineó con `/auth` mediante autorización explícita del 2026-12-10 (§3.10). Ajustes posteriores a la auditoría: M-2 (renovación deduplicada con un único `logout('expired')`), L-1 (`silentSsoTimeoutMs: 3000`, `sessionRestoreTimeoutMs: 6000`), L-2, L-3 y L-5 en `ping-web`.

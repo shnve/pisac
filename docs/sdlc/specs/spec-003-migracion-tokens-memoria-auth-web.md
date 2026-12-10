@@ -4,7 +4,7 @@
 - **Intent origen:** [intent-003-migracion-tokens-memoria-auth-web.md](../intents/intent-003-migracion-tokens-memoria-auth-web.md)
 - **Plan asociado:** *no aplica* — el checklist de implementación está consolidado en la §8 de este documento (economía de contexto).
 - **Versión objetivo:** PISAC `v1.1.0`
-- **Estado:** `APPROVED` *(visto bueno humano del 2026-12-09: hallazgos aprobados y decisiones D-5, D-7, D-8 y criterio de fallos heredados de Karma cerrados en §10)*
+- **Estado:** `COMPLETED` *(implementado en `ping-web` 6ddf182 y `ping-api` 221eba2 sobre `release/v1.1.0`; commits locales sin push; fallos heredados de Karma registrados en `intent-007` §7)*
 - **Entregables y hallazgos cubiertos:** `V11-11` *(Checklist de Seguridad v2 `2A.2`, P0)*, `A.1`, `B.3`, deuda `M-02` *(Karma)*
 - **Impacto Multi-Submódulo:**
   - **`ping-web`** (`release/v1.1.0`): **todo el cambio funcional**. HEAD actual: **`4dfdf82`**, no `42c78d9`. Encima de `42c78d9` solo está el *cherry-pick* del hotfix PDF v1.0.3, que no toca autenticación. Se preservan `9b96d27` (no auto-aprobación) y `42c78d9` (política de contraseñas).
@@ -289,26 +289,26 @@ En `geometries-form.component.spec.ts` L54: `(component.map as any).carto = { co
 ---
 
 ## 8. Checklist de Implementación (sustituye a `plan-003`)
-1. [ ] **Verificaciones previas** (sin cambios): rama `release/v1.1.0` en `4dfdf82` y árbol limpio. En Keycloak (ambos realms, cliente `ping-web`), confirmar que las *Valid Redirect URIs* cubren `/assets/auth/silent-check-sso.html` y que *Browser Security Headers* mantiene los valores por defecto.
-2. [ ] **Karma** (§3.12): `shom2-dummy.ts` y mock de `geometries-form`. `npm run ci:test` debe compilar sin errores TS. Ejecutar la suite completa e inventariar los fallos heredados ajenos a `spec-002`/`spec-003`, sin corregirlos.
-3. [ ] **Almacenes:** `AuthTokenStore`, `OidcHandshakeStore` y migración de claves heredadas, con sus specs.
-4. [ ] **`AuthChannelService`** con su spec.
-5. [ ] **`SilentSsoService`** y `src/assets/auth/silent-check-sso.html`; plantilla `urlSilentLogin` en `environment.default.ts`. Con su spec.
-6. [ ] **Refactor de `AuthService`** (§3.1, §3.4, §3.6, §3.7), `auth-restore.initializer.ts` y proveedor en `app.module.ts`. Reescribir `auth.service.spec.ts`.
-7. [ ] **Consumidores:** `api.interceptor.ts`, `redirect-after-authentication.component.ts`, `account-validation.component.ts` y `abstract-attachments.component.ts`, con la spec del interceptor.
-8. [ ] **SSE:** `eventsource.service.ts` y `banner.component.ts`, con su spec.
-9. [ ] **Limpieza `B.3`:** `nw/v2`, eliminar `localStorageKey` y `getNonExpiredToken`; comprobar con `grep` el criterio CA-05.
-10. [ ] **Desarrollo local:**
+1. [~] **Verificaciones previas** *(rama y arbol limpio verificados; **pendiente operativo**: confirmar en Keycloak, en ambos realms, que las *Valid Redirect URIs* de ping-web cubren /assets/auth/silent-check-sso.html antes de desplegar)*: rama `release/v1.1.0` en `4dfdf82` y árbol limpio. En Keycloak (ambos realms, cliente `ping-web`), confirmar que las *Valid Redirect URIs* cubren `/assets/auth/silent-check-sso.html` y que *Browser Security Headers* mantiene los valores por defecto.
+2. [x] **Karma** (§3.12): `shom2-dummy.ts` y mock de `geometries-form`. `npm run ci:test` debe compilar sin errores TS. Ejecutar la suite completa e inventariar los fallos heredados ajenos a `spec-002`/`spec-003`, sin corregirlos.
+3. [x] **Almacenes:** `AuthTokenStore`, `OidcHandshakeStore` y migración de claves heredadas, con sus specs.
+4. [x] **`AuthChannelService`** con su spec.
+5. [x] **`SilentSsoService`** y `src/assets/auth/silent-check-sso.html`; plantilla `urlSilentLogin` en `environment.default.ts`. Con su spec.
+6. [x] **Refactor de `AuthService`** (§3.1, §3.4, §3.6, §3.7), `auth-restore.initializer.ts` y proveedor en `app.module.ts`. Reescribir `auth.service.spec.ts`.
+7. [x] **Consumidores:** `api.interceptor.ts`, `redirect-after-authentication.component.ts`, `account-validation.component.ts` y `abstract-attachments.component.ts`, con la spec del interceptor.
+8. [x] **SSE:** `eventsource.service.ts` y `banner.component.ts`, con su spec.
+9. [x] **Limpieza `B.3`:** `nw/v2`, eliminar `localStorageKey` y `getNonExpiredToken`; comprobar con `grep` el criterio CA-05.
+10. [x] **Desarrollo local:**
     - `ping-web`: `proxy.conf.json` (nuevo), `angular.json` (`serve.configurations.local.proxyConfig`) y `environment.local.ts` (`rootUrl: 'http://localhost:4200/auth'`).
     - `ping-api` (D-8, **solo estos dos archivos**, commit aparte): `db/docker-compose.yml` (servicio Keycloak con `KC_HTTP_RELATIVE_PATH=/auth`) y `db/.env.example` (L4 `PING_SERVICES_URL=http://localhost:8180/auth` con comentario). Se conservan UTF-8 y LF y no se toca ningún archivo de producción.
     - Recrear el contenedor Keycloak local (`docker compose up -d keycloak`) y verificar `http://localhost:4200/auth/realms/ping-pro/.well-known/openid-configuration` a través del proxy.
-11. [ ] **Validación:**
+11. [~] **Validación:**
     - `npm run lint` y `npm run build:prod -- --progress=false`.
     - `npm run ci:test` con el criterio de salida de CA-06: compila limpio y pasan las suites de autenticación, SSE y contraseñas.
-    - QA manual de §4.2 en local con proxy.
+    - QA manual de §4.2 en local con proxy: **pendiente** (requiere navegador, Keycloak local con KC_HTTP_RELATIVE_PATH=/auth y sesion real; no ejecutable por el agente).
     - Registrar los fallos heredados de Karma, si los hay, en la sección nueva de `docs/sdlc/intents/intent-007-ci-github-actions-y-sbom.md`.
     - `ping-api`: `docker compose -f db/docker-compose.yml config` válido; no aplica `mvn test` porque no cambia código Java.
-12. [ ] **Commits locales** (sin `git push`):
+12. [x] **Commits locales** (sin `git push`):
     - `ping-web`: `feat(auth,seguridad): tokens oidc solo en memoria con sesion multi-pestana y silent sso`
     - `ping-api`: `chore(keycloak): servir keycloak local bajo /auth para proxy same-origin`
     - Meta-repo: punteros de `ping-web` y `ping-api`, nota en `intent-007` (si aplica) y estado de `spec-003` → `COMPLETED` en un commit `chore(submodules,sdlc): …`. Excluir `docs-internos`.

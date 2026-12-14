@@ -1,0 +1,240 @@
+# Runbook Vivo de Pase a Producción — PISAC `v1.1.0`
+
+- **Sistema:** PISAC (*Plataforma de Información de Seguridad Acuática* — SHOMAR Venezuela)
+- **Línea base en producción actual:** `v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` y `DB.Data.SHOMAR.Institutional_Rebrand`)
+- **Rama candidata:** `release/v1.1.0` en `ping-api` y `ping-web`
+- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`** y **`spec-003`** (secciones de `intent-004` a `intent-008` reservadas al final).
+- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (en el estado actual `spec-001..003` no existen migraciones destructivas ni nuevos *changesets* respecto a `v1.0.4`).
+
+---
+
+## 1. Pre-requisitos y Respaldos (BD, `.env`, Keystore S-100)
+
+Ejecutar **antes** de detener servicios o actualizar código en el servidor productivo:
+
+1. **Verificación de estado previo y etiquetas activas (`v1.0.4`):**
+   ```bash
+   git -C /home/pisac/pisac_prod/ping-api describe --tags --always
+   git -C /home/pisac/pisac_prod/ping-web describe --tags --always
+   sudo systemctl status ping-api nginx --no-pager
+   docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+   ```
+2. **Respaldo de bases de datos PostgreSQL (`ping_api_db` y `ping_keycloak_db`):**
+   - Generar volcado lógico con `pg_dump -Fc` (formato *custom* comprimido) tanto de la base geoespacial `ping-api` como de la base dedicada de Keycloak (`ping_keycloak_db`), verificando tamaño no nulo (`> 0` bytes) y cifrado con `age` según la política operativa de respaldos.
+   - Registrar el último `id` ejecutado en `databasechangelog` para confirmar que `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, introducido en `v1.0.4`) ya figura como `EXECUTED`:
+     ```bash
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+       "SELECT id, author, filename, orderexecuted, md5sum FROM databasechangelog ORDER BY orderexecuted DESC LIMIT 5;"
+     ```
+3. **Respaldo de archivos `.env`, configuraciones Nginx/systemd y artefactos previos (`.jar` y bundle web):**
+   ```bash
+   STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+   sudo install -d -m 0700 "/DATA/pisac/backups/pre-v1.1.0-${STAMP}"
+   sudo cp -a /home/pisac/pisac_prod/ping-api/.env "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/ping-api.env"
+   sudo cp -a /home/pisac/pisac_prod/ping-api/db/.env "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/db.env"
+   sudo cp -a /home/pisac/pisac_prod/ping-api/target/ping-api-*.jar "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/"
+   sudo cp -a /var/www/pisac/browser "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/browser-v1.0.4"
+   sudo cp -a /etc/nginx/sites-available/pisac /etc/nginx/snippets "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/"
+   sudo cp -a /etc/systemd/system/ping-api.service* "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/"
+   ```
+4. **Custodia y verificación del almacén criptográfico S-100 / SECOM (`keystore`):**
+   - Confirmar que `/DATA/pisac/secom/secom_keystore.jks` existe fuera del repositorio, mantiene propietario `pisac:pisac` y permisos `0600`, y respaldarlo en el directorio cifrado de pre-pase:
+     ```bash
+     ls -l /DATA/pisac/secom/secom_keystore.jks
+     sudo cp -a /DATA/pisac/secom/secom_keystore.jks "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/"
+     ```
+5. **Pre-requisitos del host (`spec-002` `A.3`):**
+   - Usuario dedicado `pisac` **sin `sudo`** y **fuera del grupo `docker`** (`id pisac`), con **GDAL nativo** instalado en el host (`gdalinfo --version`, `>= 3.8`) si se mantiene activo el drop-in `ping-api-endurecimiento.conf` (`PrivateTmp=yes`).
+   - Directorio `/DATA/pisac/dumps` creado con permisos para `pisac:pisac` (`HeapDumpPath` en `ping-api.service`).
+
+---
+
+## 2. Variables de Entorno (`.env`) y Nginx
+
+### 2.1 Variables nuevas y actualizadas en `ping-api/.env` (`v1.0.4` + `spec-002`)
+
+Verificar o añadir en `/home/pisac/pisac_prod/ping-api/.env` (conservando permisos `0600` y finales de línea `LF`, sin exponer secretos en línea de comandos):
+
+```dotenv
+# Remitente institucional alineado con v1.0.4 (SHOMAR; dominios @shn.gob.ve intactos)
+SMTP_FROM_DISPLAY_NAME=PISAC - SHOMAR Venezuela
+
+# Perímetro, timeouts SQL, Anti-SSRF y nivel de trazas seguros por defecto (spec-002)
+SERVER_ADDRESS=127.0.0.1
+PING_INTERNAL_API_ENABLED=false
+DB_CONNECTION_TIMEOUT_MS=10000
+DB_STATEMENT_TIMEOUT_MS=30000
+GEOREGULATIONS_LINK_CONNECT_TIMEOUT_MS=5000
+GEOREGULATIONS_LINK_READ_TIMEOUT_MS=5000
+GEOREGULATIONS_LINK_MAX_REDIRECTS=3
+PING_API_JPA_SHOW_SQL=false
+PING_LOG_LEVEL_SHOMPING=info
+PING_LOG_LEVEL_SECURITY=warn
+PING_LOG_LEVEL_KEYCLOAK=warn
+PING_LOG_LEVEL_JDBC=warn
+PING_LOG_LEVEL_HIBERNATE=warn
+```
+
+> **Nota sobre `PING_SERVICES_URL` (`spec-003` D-8):** el cambio `PING_SERVICES_URL=http://localhost:8180/auth` en `.env.example` aplica a **estaciones de desarrollo local** para paridad con el proxy `/auth` de Angular. En producción verificar que `PING_SERVICES_URL` / `PING_SERVICES_EXT_URL` conserve la ruta `/auth` ya operativa del servidor (`https://pisac.shn.gob.ve/auth` o `http://127.0.0.1:8180/auth` según el perfil activo).
+
+### 2.2 Nginx: cierre de `/internal/`, buffers OIDC y cabeceras del iframe Silent SSO (`spec-002` + `spec-003`)
+
+1. **Sincronizar snippet de seguridad [db/servidor/nginx-seguridad.conf](file:///C:/Users/meben/Documents/SHN/shnve_s124/ping-api/db/servidor/nginx-seguridad.conf):**
+   ```bash
+   sudo cp /home/pisac/pisac_prod/ping-api/db/servidor/nginx-seguridad.conf /etc/nginx/snippets/pisac-seguridad.conf
+   ```
+2. **Confirmar defensas activas en `/etc/nginx/snippets/pisac-seguridad.conf` y `/etc/nginx/sites-available/pisac`:**
+   - **Bloqueo en borde de rutas internas y diagnóstico (`spec-002` `A.2`):**
+     - `location ^~ /internal/ { return 404; }` (complementado en backend por `server.address=127.0.0.1`, `@ConditionalOnProperty` deshabilitado por defecto y `.requestMatchers("/internal/**").denyAll()`).
+     - `location ^~ /actuator/ { return 404; }`.
+   - **Compatibilidad exacta de cabeceras con `/assets/auth/silent-check-sso.html` (`spec-003` §3.5 — sin relajar CSP):**
+     - Tanto el portal (`https://pisac.shn.gob.ve`), Keycloak (`https://pisac.shn.gob.ve/auth/...`) como el archivo estático `/assets/auth/silent-check-sso.html` se sirven bajo **el mismo origen HTTPS**.
+     - Mantener intactas las cabeceras de `pisac-seguridad.conf`:
+       - `X-Frame-Options "SAMEORIGIN" always;`
+       - `Content-Security-Policy "... child-src 'self' blob:; frame-ancestors 'self'; ..."` (el iframe oculto usa `sandbox="allow-same-origin"` sin `allow-scripts`, por lo que no ejecuta JS embebido y cumple estrictamente `SAMEORIGIN` y `frame-ancestors 'self'`).
+     - **Importante en Nginx:** verificar que ningún `location` que sirva `/assets/` defina un `add_header` propio (p. ej. `Cache-Control`) sin re-incluir las cabeceras de seguridad, o que no altere `X-Frame-Options: DENY`, ya que Nginx descarta los `add_header` heredados del bloque `server` cuando un `location` declara `add_header`.
+   - **Cabeceras de proxy hacia Keycloak (`/auth/`):**
+     - Confirmar `proxy_set_header X-Forwarded-Proto $scheme;` (`https`) hacia `127.0.0.1:8180` para que Keycloak (`KC_PROXY_HEADERS=xforwarded`) emita las cookies `KEYCLOAK_IDENTITY` y `KEYCLOAK_SESSION` de primera parte con atributo `Secure`.
+   - **Validar y recargar Nginx:**
+     ```bash
+     sudo nginx -t && sudo systemctl reload nginx
+     ```
+
+---
+
+## 3. Keycloak (Lista Negra `shomar*`, `keycloak-seguridad-sesion.sh`, Paridad `/auth` y Tema `pisac`)
+
+1. **Actualizar el tema institucional `pisac` (`v1.0.4` + `spec-002` `V11-15`):**
+   - Asegurar que el contenedor de Keycloak productivo monte la versión actualizada de `ping-api/db/keycloak-themes/pisac` (incluye logos `SHOMAR - OCHINA`, plantillas de correo y el cuadro bilingüe ES/EN `pisac-password-rules` con la lista blanca de 17 caracteres especiales `! @ # $ % ^ & * ( ) - _ = + . , ?`).
+   - Confirmar que Keycloak corre bajo ruta relativa `/auth` (`KC_HTTP_RELATIVE_PATH=/auth` en `docker-compose.keycloak-prod.yml`) y escuchando únicamente en `127.0.0.1:8180`.
+2. **Verificar *Valid Redirect URIs* y cabeceras del cliente `ping-web` para Silent SSO (`spec-003` §3.5 y §8.1):**
+   - En ambos *realms* (`ping-pro` y `ping-public`), verificar que `redirectUris` del cliente `ping-web` cubra `https://pisac.shn.gob.ve/assets/auth/silent-check-sso.html` (cubierto si ya existe `https://pisac.shn.gob.ve/*`; en caso contrario, añadir la URI explícita).
+   - Confirmar que *Realm Settings -> Security Defenses -> Headers* conserve los valores por defecto (`X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-src 'self'; frame-ancestors 'self'; object-src 'none';`).
+3. **Instalar `pisac-blacklist.txt` (con variantes `shn*` y `shomar*`) y ejecutar `keycloak-seguridad-sesion.sh` (`spec-002` + `v1.0.4`):**
+   - Verificar que `ping-api/db/keycloak-password-blacklist.txt` esté en `LF` e incluya `shn@123456`, `shn12345678!`, `shomar@123456` y `shomar12345678!`.
+   - Ejecutar de forma idempotente el script pasando la credencial por variable de entorno (sin dejarla en `history` si se carga desde variable protegida o `read -rs`):
+     ```bash
+     cd /home/pisac/pisac_prod/ping-api/db
+     read -rsp "KC_ADMIN_PASSWORD: " KC_ADMIN_PASSWORD && echo
+     export KC_ADMIN_PASSWORD
+     KC_SERVER_URL="http://localhost:8080/auth" \
+     KC_SMTP_DISPLAY_NAME="PISAC - SHOMAR Venezuela" \
+       ./keycloak-seguridad-sesion.sh ping_keycloak
+     unset KC_ADMIN_PASSWORD
+     ```
+   - **Qué aplica este script en `ping-pro` y `ping-public`:**
+     - Copia `keycloak-password-blacklist.txt` a `/opt/keycloak/data/password-blacklists/pisac-blacklist.txt`.
+     - Fija `passwordPolicy`: `length(10) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and regexPattern(^[A-Za-z0-9!@#$%^&*\x28\x29_=+.,?-]{10,128}$) and notUsername(undefined) and notEmail(undefined) and passwordHistory(5) and passwordBlacklist(pisac-blacklist.txt)`.
+     - Activa rotación de refresh tokens (`revokeRefreshToken=true`, `refreshTokenMaxReuse=0`), timeouts de inactividad (`600 s` `ping-pro` / `1800 s` `ping-public`), protección anti-fuerza bruta y `pkce.code.challenge.method=S256` en `ping-web`.
+     - Mapea los roles estrictamente necesarios (`functional-admin`, `service-user` y `realm-management` del service account de `ping-admin`) y desactiva `fullScopeAllowed=false` en `ping-web` y `ping-admin`.
+     - Alinea `smtpServer.fromDisplayName` y `smtpServer.replyToDisplayName` a `PISAC - SHOMAR Venezuela` (si SMTP ya está configurado en el realm).
+
+---
+
+## 4. Despliegue de `ping-api` y `ping-web`
+
+### 4.1 Backend `ping-api` (Liquibase y paridad de checksum con `v1.0.4`)
+
+1. **Paridad Liquibase verificada entre `v1.0.4` y `release/v1.1.0` (`spec-001..003`):**
+   - `git -C ping-api diff v1.0.4 release/v1.1.0 -- src/main/resources/db/` es **vacío** (cero *changesets* editados y cero *changesets* adicionales hasta `spec-003`).
+   - El último *changeset* registrado sigue siendo `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`), por lo que el checksum MD5 en `databasechangelog` coincide 1:1 con `v1.0.4` y `spring.jpa.hibernate.ddl-auto=validate` valida limpio sin ejecutar DDL.
+   - *(Nota: si algún servidor aún estuviera en `v1.0.2`/`v1.0.3` sin `v1.0.4`, Liquibase aplicará automáticamente `DB.Data.SHOMAR.Institutional_Rebrand` en contexto `prod`, actualizando textos institucionales a `SHOMAR` sin tocar dominios `@shn.gob.ve`, códigos OHI ni avisos `PUBLISHED`/`CANCELLED`).*
+2. **Compilación y actualización de unidad `systemd` (`spec-002` `A.3`):**
+   ```bash
+   cd /home/pisac/pisac_prod/ping-api
+   git checkout release/v1.1.0   # o tag v1.1.0 en el corte final
+   mvn clean package -DskipTests
+
+   # Actualizar plantilla systemd (User=pisac, -Duser.timezone=UTC, -Dserver.address=127.0.0.1, niveles WARN/INFO)
+   sudo cp db/servidor/ping-api.service /etc/systemd/system/ping-api.service
+   sudo systemctl daemon-reload
+   sudo systemctl restart ping-api
+   ```
+
+### 4.2 Frontend `ping-web` (Tokens OIDC en memoria y Silent SSO — `spec-003`)
+
+1. **Compilación endurecida sin *source maps*:**
+   ```bash
+   cd /home/pisac/pisac_prod/ping-web
+   git checkout release/v1.1.0   # o tag v1.1.0 en el corte final
+   npm ci
+   npm run build:prod -- --progress=false
+   # Confirmar ausencia total de source maps y presencia del HTML de Silent SSO
+   test -z "$(find dist/ping-web/browser -name '*.map')"
+   test -f dist/ping-web/browser/assets/auth/silent-check-sso.html
+   ```
+2. **Publicación atómica en `/var/www/pisac/browser/`:**
+   ```bash
+   sudo rsync -a --delete /home/pisac/pisac_prod/ping-web/dist/ping-web/browser/ /var/www/pisac/browser/
+   ```
+   - **Efecto esperado en usuarios activos (`spec-003` R-4):** los navegadores que tenían sesión abierta con `v1.0.4` limpiarán automáticamente las claves heredadas de `localStorage` (`AuthTokenStore` migración `B.3`); bastará un único clic en «Iniciar sesión» y la cookie SSO de Keycloak reautenticará sin pedir contraseña nuevamente.
+
+---
+
+## 5. Checklist de Verificación Post-Despliegue (*Smoke Test*) y Plan de Rollback
+
+### 5.1 Checklist de Verificación (*Smoke Test*)
+
+- [ ] **Salud y bind local de `ping-api` (`spec-002` `CA-01` / `CA-02`):**
+  - `ss -tlnp | grep 8080` muestra escucha **exclusivamente en `127.0.0.1:8080`**.
+  - `curl -fsS http://127.0.0.1:8080/actuator/health` devuelve `{"status":"UP"}`.
+  - `curl -sk -o /dev/null -w "%{http_code}\n" https://pisac.shn.gob.ve/actuator/health` devuelve **`404`**.
+  - `curl -sk -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/internal/warnings` devuelve **`403`** y por HTTPS externo **`404`**.
+- [ ] **Iframe Silent SSO y paridad `/auth` (`spec-003` `CA-01` / `CA-02`):**
+  - `curl -fsSI https://pisac.shn.gob.ve/assets/auth/silent-check-sso.html` devuelve **`200 OK`** con `X-Frame-Options: SAMEORIGIN` y `frame-ancestors 'self'`.
+  - Visitante anónimo abre `https://pisac.shn.gob.ve/`: **0** peticiones a `/auth/...` y ningún iframe creado (`QA-01`).
+  - Inicio de sesión en `ping-pro` y `ping-public`: en *DevTools -> Application*, ni `localStorage` ni `sessionStorage` contienen `access_token`, `refresh_token`, `id_token`, `authenticated_user` ni cadenas `U2FsdGVkX1...` (`CA-01` / `QA-10`). Solo aparecen metadatos no sensibles (`pisac_has_session`, `pisac_session_realm`, `pisac_auth_epoch`).
+  - Recarga `F5` en `/admin/...` (`QA-02`), apertura de segunda pestaña (`QA-03`/`QA-04`) y cierre de sesión propagado entre pestañas en `< 1 s` (`QA-05`).
+  - Canal SSE (`/secured-api/events`) operativo tras login y tras `F5` sin conexiones duplicadas (`QA-08`).
+- [ ] **Política de contraseñas, lista negra y formulario de registro (`spec-002` `CA-06` + `SHOMAR`):**
+  - En `/account/creation`, el texto de ayuda muestra en ES/EN **"Mínimo 10 caracteres"** / **"At least 10 characters"** y la lista de 17 símbolos permitidos.
+  - Una contraseña con `/` es rechazada en cliente y en `POST /api/users` (`400`).
+  - Una contraseña de lista negra (`shomar@123456` o `pisac@123456`) es rechazada por Keycloak mostrando **un único mensaje de error** debajo del campo Contraseña (sin duplicarse sobre el botón Enviar).
+  - Una contraseña válida de 10 caracteres (ej. formato equivalente a `Test1177$$` con correo distinto) registra la cuenta sin error.
+- [ ] **Servicios públicos M2M S-124 v2.0.0 y SECOM (`QA-11`):**
+  - `curl -fsSI https://pisac.shn.gob.ve/nw/v2/warnings` y `curl -fsSI https://pisac.shn.gob.ve/secom/<serviceInstanceId>/v1/capability` responden `200` sin redirecciones interactivas ni bloqueos.
+- [ ] **Identidad institucional `SHOMAR` (`v1.0.4`):**
+  - Encabezado, pie de página, Swagger (`/swagger-ui/`), tema de login Keycloak y remitente de correos muestran `SHOMAR`, manteniendo los dominios `@shn.gob.ve` y metadatos técnicos S-100/S-124 intactos.
+
+### 5.2 Plan de Rollback (`< 5 minutos`)
+
+Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (en `spec-001..003` no hay cambios de esquema BD respecto a `v1.0.4`):
+
+1. **Revertir Frontend (`ping-web`) a `v1.0.4`:**
+   ```bash
+   sudo rsync -a --delete "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/browser-v1.0.4/" /var/www/pisac/browser/
+   ```
+   *(Los usuarios recuperan sesión automáticamente con la cookie SSO activa de Keycloak).*
+2. **Revertir Backend (`ping-api`) a `v1.0.4`:**
+   ```bash
+   sudo cp -a "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/ping-api.env" /home/pisac/pisac_prod/ping-api/.env
+   sudo cp -a "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/ping-api-"*.jar /home/pisac/pisac_prod/ping-api/target/
+   sudo systemctl restart ping-api
+   ```
+3. **Revertir `fullScopeAllowed` o política en Keycloak (solo si el incidente fuera de scopes JWT o política de claves):**
+   ```bash
+   for REALM in ping-pro ping-public; do
+     CID=$(docker exec ping_keycloak /opt/keycloak/bin/kcadm.sh get clients -r "$REALM" -q clientId=ping-web --fields id --format csv --noquotes | tr -d '\r')
+     AID=$(docker exec ping_keycloak /opt/keycloak/bin/kcadm.sh get clients -r "$REALM" -q clientId=ping-admin --fields id --format csv --noquotes | tr -d '\r')
+     docker exec ping_keycloak /opt/keycloak/bin/kcadm.sh update "clients/$CID" -r "$REALM" -s fullScopeAllowed=true
+     docker exec ping_keycloak /opt/keycloak/bin/kcadm.sh update "clients/$AID" -r "$REALM" -s fullScopeAllowed=true
+   done
+   ```
+
+---
+
+## 6. Sección Reservada — Anexos Pendientes (`intent-004` a `intent-008`)
+
+> Esta sección se irá completando conforme cada `spec-004`..`spec-008` sea aprobada, implementada y verificada sobre `release/v1.1.0`. **No ejecutar en producción hasta que el ítem pase a estado `CONFIRMADO`.**
+
+- **`[PENDIENTE]` `intent-004` — SECOM v1 Descubrimiento y Filtros PostGIS (`V11-06..08`):**
+  - Verificaciones de *smoke test* M2M para `GET /secom/{id}/v1/ping` (JSON `PingResponseObject`), `GET /secom/{id}/v1/capability` (`"getSummary": true`), `GET /secom/{id}/v1/object/summary` y filtros `geometry` (WKT `EPSG:4326` con `ST_Intersects`) + `validFrom`/`validTo` (UTC).
+- **`[PENDIENTE]` `intent-005` — Re-firma Masiva S-124 y Bitácora Auditable OHI (`V11-09`):**
+  - **Impacto Liquibase y Rollback:** incorporará la migración aditiva `db.schemes-shn-signature-audit.xml` (tabla `s100_signature_audit_log`), actualizando aquí el paso de verificación de migración y el comando de `DROP TABLE` / restauración en caso de *rollback* a `v1.0.4`.
+  - Procedimiento operativo de rotación de `/DATA/pisac/secom/secom_keystore.jks` y disparo de `POST /admin-api/secom/resign-published` desde la consola de `functional-admin`.
+- **`[PENDIENTE]` `intent-006` — Parches CVE Maven/NPM y Pinning Docker (`V11-16..18`):**
+  - Lista exacta de imágenes Docker fijadas (sin `:latest` y sin `mailpit` en `docker-compose.prod.yml`), pre-descarga (`docker compose -f docker-compose.prod.yml pull`) y recreación controlada de contenedores de soporte en `127.0.0.1`.
+- **`[PENDIENTE]` `intent-007` — CI GitHub Actions y SBOM CycloneDX (`V11-19`):**
+  - Compuerta previa al despliegue exigiendo check verde de `.github/workflows/ci.yml` (`gitleaks`, suites UTC y artefactos SBOM `bom.json` archivados para la versión).
+- **`[PENDIENTE]` `intent-008` — Certificación Externa S-100/SECOM, Documentación y Corte `v1.1.0` (`V11-10`, `V11-20..22`):**
+  - Validación final con verificador `SECOMLib` / **BLUEMAP**, sincronización con `docs-internos` (`Manual_Instalacion_Produccion_PISAC.md`, `Respaldos_PISAC.md` con `age -pq`), `CHANGELOG.md` (EUPL v1.2 Art. 5) y secuencia supervisada de `git merge` a `main` + tags anotados `v1.1.0`.

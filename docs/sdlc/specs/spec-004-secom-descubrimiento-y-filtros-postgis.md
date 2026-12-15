@@ -4,10 +4,10 @@
 - **Intent origen:** [intent-004-secom-descubrimiento-y-filtros-postgis.md](../intents/intent-004-secom-descubrimiento-y-filtros-postgis.md)
 - **Plan asociado:** *consolidado en la §8 de este documento (economía de contexto, siguiendo la convención de `spec-003`).*
 - **Versión objetivo:** PISAC `v1.1.0`
-- **Estado:** `APPROVED` *(decisiones D-1..D-6 aprobadas con 4 precisiones obligatorias; en implementación Etapa 3)*
+- **Estado:** `COMPLETED` *(implementado en `ping-api` `28cbada` sobre `release/v1.1.0` y auditado en `/04-review-deploy`)*
 - **Entregables `v1.1` y hallazgos cubiertos:** **`V11-06`** (`SEC-09`), **`V11-07`** (`SEC-10`), **`V11-08`** (`SEC-11`), **`B.2`** (`100 %`)
 - **Impacto Multi-Submódulo:**
-  - **`ping-api`** (**`release/v1.1.0`**, HEAD actual en `6b5ef6f`, preservando `f40d24e` [firmas ECDSA P-384 y visto bueno 4 ojos], `5336d9a` [`spec-002`] y `221eba2` [`spec-003`]): **todo el cambio funcional y de indexación espacial Liquibase**.
+  - **`ping-api`** (**`release/v1.1.0`**, implementado en `28cbada` sobre `6b5ef6f`, preservando `f40d24e` [firmas ECDSA P-384 y visto bueno 4 ojos], `5336d9a` [`spec-002`] y `221eba2` [`spec-003`]): **todo el cambio funcional y de indexación espacial Liquibase**.
   - **`ping-web`** (**`release/v1.1.0`**, HEAD actual en `fb3c54b`): **sin cambios**.
   - **Meta-repositorio (`pisac` — rama `main` @ `16eed1e`):** este artefacto `spec-004`, actualización del anexo SECOM en `docs/sdlc/runbook-despliegue-v1.1.0.md` en Etapa 3/4 y actualización del puntero de `ping-api` al cierre (excluyendo `docs-internos`).
 
@@ -457,32 +457,32 @@ Al implementar `spec-004`, se actualizarán las secciones §1.2, §2.1, §4.1, �
 | :-- | :--- | :--- |
 | **R-1** | Cliente SECOM envía coordenadas WKT invertidas `(lat lon)` en vez de `(lon lat)` | En Swagger ES/EN se documenta explícitamente el orden GIS `(longitud latitud)` con ejemplo real en Venezuela `(-67.2 10.5, ...)`, y `SecomGeometryValidator` rechaza cualquier ordenada `|y| > 90` (que atraparía longitudes venezolanas `-67°` solo si `|lon| > 90`, p. ej. `-95°`, documentándose claramente para operadores). |
 | **R-2** | BBOX global `(-180 -90, 180 90)` en pruebas de conformidad IHO falla al proyectar a `EPSG:3857` | Resuelto por diseño (**D-2**): nunca se proyecta la geometría de consulta a `3857`; se usa `ST_Transform(geom, 4326)` indexado con GiST. |
-| **R-3** | Polígono que cruza el antimeridiano `±180°` envuelve el globo y coincide falsamente con Venezuela | Resuelto por detección de salto `> 180°` y `ST_WrapX(ST_ShiftLongitude(...), 180, -360)` (§4.2), cubierto en prueba PostGIS. |
+| **R-3** | Polígono que cruza el antimeridiano `±180°` envuelve el globo y coincide falsamente con Venezuela | Resuelto por detección de salto `> 180°` y partición en JTS sobre la geometría de consulta (`SecomGeometryValidator` §4.2, sin envolver `geom` en PostGIS), cubierto en prueba unitaria y PostGIS. |
 | **R-4** | `DateTimeSerializer` de `secom-core-jakarta` usa `ZoneId.systemDefault()` | Mitigado porque `pom.xml` (`surefire` y `spring-boot:run`) y `ping-api.service` fijan obligatoriamente `-Duser.timezone=UTC`; además `SecomControllerWebMvcTest` verifica el sufijo `'Z'` en el JSON serializado. |
 
 ---
 
 ## 8. Checklist de Implementación (Etapas 3 y 4 — No ejecutar hasta aprobación de `spec-004`)
 
-1. [ ] **DTOs y criterios SECOM (`ping-api`):**
+1. [x] **DTOs y criterios SECOM (`ping-api`):**
    - Crear `PingResponseObjectDto`, `GetSummaryResponseObjectDto` y `SummaryObjectDto` (`@JsonInclude(NON_NULL)`).
    - Crear `SecomSummarySearchCriteria` (9 parámetros) y hacer que `SecomGetResponseObjectSearchCriteria` herede de ella añadiendo `dataReference`.
    - Añadir propiedades `secomMaxWktLength` (`8192`) y `secomMaxWktVertices` (`500`) en `PingProperties`, `application.yml` y `ping-api/.env.example`.
-2. [ ] **Validadores espaciales y temporales (`fr.shom.ping.utils`):**
+2. [x] **Validadores espaciales y temporales (`fr.shom.ping.utils`):**
    - Implementar `SecomGeometryValidator` (WKT/EWKT `4326`, límites DoS, validez JTS, detección de antimeridiano y re-serialización canónica).
    - Implementar `SecomTemporalFilterParser` (ISO-8601 básico `SECOMLib` + extendido RFC 3339 -> `Instant` UTC y validación `validFrom <= validTo`).
-3. [ ] **Migración Liquibase e indexación PostGIS:**
+3. [x] **Migración Liquibase e indexación PostGIS:**
    - Crear `src/main/resources/db/schemes/db.schemes-shomar-secom-spatial-indexes.xml` (UTF-8, LF) y registrarlo al final de `db.schemes.xml`.
    - Implementar `SecomWarningSpatialRepository` (consulta PostGIS en 2 pasos con `NamedParameterJdbcTemplate` + índices funcionales GiST `4326`).
-4. [ ] **Servicio, Controlador y OpenAPI Bilingüe:**
+4. [x] **Servicio, Controlador y OpenAPI Bilingüe:**
    - Actualizar `SecomService`: `ping()`, `getImplementedInterfaces()` (`getSummary = true`), `getSummary()` y filtrado/conteo real `totalItems` en `getResponseObject()`.
    - Actualizar `SecomController`: `GET /{serviceInstanceId}/v1/ping` (`produces = APPLICATION_JSON`), `GET /{serviceInstanceId}/v1/object/summary`, validación compartida de parámetros (incluyendo `unlocode` y anti-HPP) y `@ExceptionHandler` JSON SECOM.
    - Actualizar `SwaggerConfig` (`datos` ES y `datos-en` EN) para `/v1/object/summary` y parámetros `geometry`, `validFrom`, `validTo`, `unlocode`.
-5. [ ] **Pruebas y Protocolo Local PostGIS:**
+5. [x] **Pruebas y Protocolo Local PostGIS:**
    - Implementar `SecomFilterValidationTest`, `SecomControllerWebMvcTest`, `SecomPostgisSpatialIntegrationTest` y ampliar `SecomAndS100ComplianceTest`, `SwaggerI18nTest` y `PerimeterConfigurationContractTest`.
    - Ejecutar `mvn clean test` (offline, 100 % en verde) con el JDK 21 y Maven 3.9.9 portables.
    - Levantar/verificar `ping_api_db` local (`127.0.0.1:5432`), ejecutar `mvn test -Dtest=SecomPostgisSpatialIntegrationTest -Dpisac.it.postgis=true` y el protocolo HTTP real de `intent-004` §5.4 (La Guaira vs. Golfo de Venezuela vs. Alta Mar).
-6. [ ] **Runbook y Commits Locales (sin `git push`):**
+6. [x] **Runbook y Commits Locales (sin `git push`):**
    - Incorporar en `docs/sdlc/runbook-despliegue-v1.1.0.md` los pasos de §6.2 y marcar `intent-004` como `CONFIRMADO` en el runbook.
    - Commit atómico en `ping-api` (`release/v1.1.0`): `feat(secom): descubrimiento v1/object/summary, ping json y filtros espaciales/temporales postgis` y actualización de puntero/SDLC en el meta-repositorio `pisac` (excluyendo `docs-internos`).
 

@@ -133,12 +133,12 @@ PING_LOG_LEVEL_HIBERNATE=warn
 
 ## 4. Despliegue de `ping-api` y `ping-web`
 
-### 4.1 Backend `ping-api` (Liquibase y paridad de checksum con `v1.0.4`)
+### 4.1 Backend `ping-api` (Liquibase y migración aditiva sobre la línea base `v1.0.5`)
 
-1. **Paridad Liquibase verificada entre `v1.0.4` y `release/v1.1.0` (`spec-001..003`):**
-   - `git -C ping-api diff v1.0.4 release/v1.1.0 -- src/main/resources/db/` es **vacío** (cero *changesets* editados y cero *changesets* adicionales hasta `spec-003`).
-   - El último *changeset* registrado sigue siendo `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`), por lo que el checksum MD5 en `databasechangelog` coincide 1:1 con `v1.0.4` y `spring.jpa.hibernate.ddl-auto=validate` valida limpio sin ejecutar DDL.
-   - *(Nota: si algún servidor aún estuviera en `v1.0.2`/`v1.0.3` sin `v1.0.4`, Liquibase aplicará automáticamente `DB.Data.SHOMAR.Institutional_Rebrand` en contexto `prod`, actualizando textos institucionales a `SHOMAR` sin tocar dominios `@shn.gob.ve`, códigos OHI ni avisos `PUBLISHED`/`CANCELLED`).*
+1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..004`):**
+   - En producción (`v1.0.5`) ya se encuentran aplicados tanto `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, `v1.0.4`) como `db.schemes-shomar-user-manual-onboarding.xml` (`v1.0.5`), sin edición de ningún *changeset* histórico (paridad MD5 intacta en `databasechangelog`, con `LF` garantizado por `.gitattributes`).
+   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** la migración 100 % aditiva de índices espaciales/temporales `db.schemes-shomar-secom-spatial-indexes.xml` (`DB.Schemes.SHOMAR.Secom.SpatialAndTemporalIndexes`, introducida en `spec-004`), que Liquibase ejecuta automáticamente al arrancar `ping-api` creando los índices funcionales GiST `ST_Transform(geom, 4326)` y B-tree sin modificar tablas ni tipos de columna (`spring.jpa.hibernate.ddl-auto=validate` valida limpio).
+   - *(Ver en §6 `intent-004` los comandos `psql` de comprobación post-arranque de PostGIS e índices GiST).*
 2. **Compilación y actualización de unidad `systemd` (`spec-002` `A.3`):**
    ```bash
    cd /home/pisac/pisac_prod/ping-api
@@ -198,7 +198,7 @@ PING_LOG_LEVEL_HIBERNATE=warn
 
 ### 5.2 Plan de Rollback (`< 5 minutos`)
 
-Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (en `spec-001..003` no hay cambios de esquema BD respecto a `v1.0.4`):
+Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respecto a la línea base productiva `v1.0.5`, hasta `spec-004` solo se añade el *changeset* aditivo de índices `db.schemes-shomar-secom-spatial-indexes.xml` sin alterar tablas ni columnas, por lo que el `.jar` de `v1.0.5` arranca y pasa `hibernate.ddl-auto=validate` sin restaurar BD):
 
 1. **Revertir Frontend (`ping-web`) a `v1.0.4`:**
    ```bash

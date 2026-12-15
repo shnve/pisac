@@ -3,8 +3,8 @@
 - **Sistema:** PISAC (*Plataforma de Información de Seguridad Acuática* — SHOMAR Venezuela)
 - **Línea base en producción actual:** `v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` y `DB.Data.SHOMAR.Institutional_Rebrand`)
 - **Rama candidata:** `release/v1.1.0` en `ping-api` y `ping-web`
-- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`** y **`spec-003`** (secciones de `intent-004` a `intent-008` reservadas al final).
-- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (en el estado actual `spec-001..003` no existen migraciones destructivas ni nuevos *changesets* respecto a `v1.0.4`).
+- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`** y **`spec-004`** (secciones de `intent-005` a `intent-008` reservadas al final).
+- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-004` solo se añade el *changeset* 100 % aditivo de índices `db.schemes-shomar-secom-spatial-indexes.xml`, compatible sin cambios de columnas con `v1.0.4`).
 
 ---
 
@@ -227,8 +227,54 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (en `s
 
 > Esta sección se irá completando conforme cada `spec-004`..`spec-008` sea aprobada, implementada y verificada sobre `release/v1.1.0`. **No ejecutar en producción hasta que el ítem pase a estado `CONFIRMADO`.**
 
-- **`[PENDIENTE]` `intent-004` — SECOM v1 Descubrimiento y Filtros PostGIS (`V11-06..08`):**
-  - Verificaciones de *smoke test* M2M para `GET /secom/{id}/v1/ping` (JSON `PingResponseObject`), `GET /secom/{id}/v1/capability` (`"getSummary": true`), `GET /secom/{id}/v1/object/summary` y filtros `geometry` (WKT `EPSG:4326` con `ST_Intersects`) + `validFrom`/`validTo` (UTC).
+- **`[CONFIRMADO — spec-004]` `intent-004` — SECOM v1 Descubrimiento y Filtros PostGIS (`V11-06..08`):**
+  1. **Variables opcionales en `ping-api/.env`** (tienen valores por defecto seguros `8192` / `500` si se omiten):
+     ```dotenv
+     SECOM_MAX_WKT_LENGTH=8192
+     SECOM_MAX_WKT_VERTICES=500
+     ```
+  2. **Verificación de extensión PostGIS e índices funcionales GiST tras reiniciar `ping-api` (`db.schemes-shomar-secom-spatial-indexes.xml`):**
+     ```bash
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+       "SELECT extname, extversion FROM pg_extension WHERE extname = 'postgis';"
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+       "SELECT id, filename, exectype FROM databasechangelog WHERE id = 'DB.Schemes.SHOMAR.Secom.SpatialAndTemporalIndexes';"
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+       "SELECT indexname, tablename, indexdef FROM pg_indexes WHERE indexname IN ('idx_wfpg_geom_4326_gist','idx_wfpaa_geom_4326_gist','idx_wfpg_feature_part_id','idx_wfpaa_feature_part_id','idx_wfp_warning_id','idx_warning_published_serie_pubtime') ORDER BY indexname;"
+     ```
+     *(Nota de Rollback a `v1.0.4`: el changeset solo crea índices sin alterar tablas ni columnas, por lo que el `.jar` de `v1.0.4` valida limpio `hibernate.ddl-auto=validate` sin requerir restaurar BD).*
+  3. **Comandos `curl` de *smoke test* M2M para `/v1/ping`, `/v1/capability` y `/v1/object/summary`:**
+     ```bash
+     INST="advertencia_costera_ve_es"   # instancia S-124 activa (<serie>_<idioma>)
+
+     # 1) /v1/ping -> 200 application/json con cuerpo JSON {} (PingResponseObject) y 404 en instancia inexistente
+     curl -fsSi "https://pisac.shn.gob.ve/secom/${INST}/v1/ping"
+     curl -sk -o /dev/null -w "%{http_code}\n" "https://pisac.shn.gob.ve/secom/instancia_inexistente_es/v1/ping"   # -> 404
+
+     # 2) /v1/capability -> 200 application/json anunciando "getSummary":true
+     curl -fsS "https://pisac.shn.gob.ve/secom/${INST}/v1/capability" | grep -o '"getSummary":true'
+
+     # 3) /v1/object/summary sin filtros y con filtro espacial WKT EPSG:4326 (lon lat) + temporal UTC
+     curl -fsSG "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" \
+       --data-urlencode "containerType=1" \
+       --data-urlencode "dataProductType=S124" \
+       --data-urlencode "productVersion=2.0.0" \
+       --data-urlencode "page=1" \
+       --data-urlencode "pageSize=10"
+
+     curl -fsSG "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" \
+       --data-urlencode "geometry=POLYGON((-73.5 8.0, -58.0 8.0, -58.0 16.5, -73.5 16.5, -73.5 8.0))" \
+       --data-urlencode "validFrom=2026-01-01T00:00:00Z" \
+       --data-urlencode "validTo=2030-12-31T23:59:59Z"
+
+     # 4) Poligono fuera de zona venezolana -> 200 OK con summaryObject:[] y totalItems:0
+     curl -fsSG "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" \
+       --data-urlencode "geometry=POLYGON((-30.0 30.0, -29.0 30.0, -29.0 31.0, -30.0 31.0, -30.0 30.0))"
+
+     # 5) Controles negativos -> 400 Bad Request application/json con responseText (unlocode no soportado y WKT invalido)
+     curl -sk -i -G "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" --data-urlencode "unlocode=VELAG"
+     curl -sk -i -G "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" --data-urlencode "geometry=POLYGON((INVALID))"
+     ```
 - **`[PENDIENTE]` `intent-005` — Re-firma Masiva S-124 y Bitácora Auditable OHI (`V11-09`):**
   - **Impacto Liquibase y Rollback:** incorporará la migración aditiva `db.schemes-shn-signature-audit.xml` (tabla `s100_signature_audit_log`), actualizando aquí el paso de verificación de migración y el comando de `DROP TABLE` / restauración en caso de *rollback* a `v1.0.4`.
   - Procedimiento operativo de rotación de `/DATA/pisac/secom/secom_keystore.jks` y disparo de `POST /admin-api/secom/resign-published` desde la consola de `functional-admin`.

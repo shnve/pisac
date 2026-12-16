@@ -3,8 +3,8 @@
 - **Sistema:** PISAC (*Plataforma de Información de Seguridad Acuática* — SHOMAR Venezuela)
 - **Línea base en producción actual:** `v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` y `DB.Data.SHOMAR.Institutional_Rebrand`)
 - **Rama candidata:** `release/v1.1.0` en `ping-api` y `ping-web`
-- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`** y **`spec-004`** (secciones de `intent-005` a `intent-008` reservadas al final).
-- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-004` solo se añade el *changeset* 100 % aditivo de índices `db.schemes-shomar-secom-spatial-indexes.xml`, compatible sin cambios de columnas con `v1.0.4`).
+- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`** y **`spec-005` (`ping-api + ping-web`)** (secciones de `intent-006` a `intent-008` reservadas al final).
+- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-005` solo se añaden *changesets* 100 % aditivos —`db.schemes-shomar-secom-spatial-indexes.xml` y la nueva tabla independiente `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml`—, compatibles sin cambios de columnas previas con `v1.0.4`/`v1.0.5`).
 
 ---
 
@@ -135,10 +135,12 @@ PING_LOG_LEVEL_HIBERNATE=warn
 
 ### 4.1 Backend `ping-api` (Liquibase y migración aditiva sobre la línea base `v1.0.5`)
 
-1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..004`):**
+1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..005`):**
    - En producción (`v1.0.5`) ya se encuentran aplicados tanto `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, `v1.0.4`) como `db.schemes-shomar-user-manual-onboarding.xml` (`v1.0.5`), sin edición de ningún *changeset* histórico (paridad MD5 intacta en `databasechangelog`, con `LF` garantizado por `.gitattributes`).
-   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** la migración 100 % aditiva de índices espaciales/temporales `db.schemes-shomar-secom-spatial-indexes.xml` (`DB.Schemes.SHOMAR.Secom.SpatialAndTemporalIndexes`, introducida en `spec-004`), que Liquibase ejecuta automáticamente al arrancar `ping-api` creando los índices funcionales GiST `ST_Transform(geom, 4326)` y B-tree sin modificar tablas ni tipos de columna (`spring.jpa.hibernate.ddl-auto=validate` valida limpio).
-   - *(Ver en §6 `intent-004` los comandos `psql` de comprobación post-arranque de PostGIS e índices GiST).*
+   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** dos migraciones 100 % aditivas:
+     1. `db.schemes-shomar-secom-spatial-indexes.xml` (`DB.Schemes.SHOMAR.Secom.SpatialAndTemporalIndexes`, introducida en `spec-004`): índices funcionales GiST `ST_Transform(geom, 4326)` y B-tree.
+     2. `db.schemes-shomar-signature-audit.xml` (`DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog`, introducida en `spec-005`): tabla independiente *append-only* `s100_signature_audit_log` y sus 3 índices B-tree, sin modificar tablas ni tipos de columna existentes (`spring.jpa.hibernate.ddl-auto=validate` valida limpio).
+   - *(Ver en §6 `intent-004` e `intent-005` los comandos `psql` de comprobación post-arranque).*
 2. **Compilación y actualización de unidad `systemd` (`spec-002` `A.3`):**
    ```bash
    cd /home/pisac/pisac_prod/ping-api
@@ -193,12 +195,16 @@ PING_LOG_LEVEL_HIBERNATE=warn
   - Una contraseña válida de 10 caracteres (ej. formato equivalente a `Test1177$$` con correo distinto) registra la cuenta sin error.
 - [ ] **Servicios públicos M2M S-124 v2.0.0 y SECOM (`QA-11`):**
   - `curl -fsSI https://pisac.shn.gob.ve/nw/v2/warnings` y `curl -fsSI https://pisac.shn.gob.ve/secom/<serviceInstanceId>/v1/capability` responden `200` sin redirecciones interactivas ni bloqueos.
+- [ ] **Gobernanza Criptográfica OHI S-124 / SECOM y Bitácora (`spec-005` `V11-09`):**
+  - La tabla `s100_signature_audit_log` existe en `ping_api_db` y registra `DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog` como `EXECUTED` en `databasechangelog`.
+  - `GET /admin-api/secom/certificates-status` responde **`403`** sin token o con usuario `service-user`, y **`200 OK`** con JWT de `functional-admin` sin exponer rutas de disco ni secretos.
+  - En el portal como `functional-admin`, la vista `/administration/s124-secom` carga el estado X.509 de los certificados activos, el panel de re-firma masiva de advertencias en vigencia y la tabla paginada de bitácora (oculta para `service-user`).
 - [ ] **Identidad institucional `SHOMAR` (`v1.0.4`):**
   - Encabezado, pie de página, Swagger (`/swagger-ui/`), tema de login Keycloak y remitente de correos muestran `SHOMAR`, manteniendo los dominios `@shn.gob.ve` y metadatos técnicos S-100/S-124 intactos.
 
 ### 5.2 Plan de Rollback (`< 5 minutos`)
 
-Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respecto a la línea base productiva `v1.0.5`, hasta `spec-004` solo se añade el *changeset* aditivo de índices `db.schemes-shomar-secom-spatial-indexes.xml` sin alterar tablas ni columnas, por lo que el `.jar` de `v1.0.5` arranca y pasa `hibernate.ddl-auto=validate` sin restaurar BD):
+Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respecto a la línea base productiva `v1.0.5`, hasta `spec-005` solo se añaden índices en `db.schemes-shomar-secom-spatial-indexes.xml` y la tabla nueva no referenciada `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml`, sin alterar tablas ni columnas previas; Hibernate `ddl-auto=validate` ignora tablas adicionales no mapeadas, por lo que el `.jar` de `v1.0.5` arranca sin restaurar BD ni perder la evidencia de auditoría):
 
 1. **Revertir Frontend (`ping-web`) a `v1.0.4`:**
    ```bash
@@ -275,9 +281,38 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respe
      curl -sk -i -G "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" --data-urlencode "unlocode=VELAG"
      curl -sk -i -G "https://pisac.shn.gob.ve/secom/${INST}/v1/object/summary" --data-urlencode "geometry=POLYGON((INVALID))"
      ```
-- **`[PENDIENTE]` `intent-005` — Re-firma Masiva S-124 y Bitácora Auditable OHI (`V11-09`):**
-  - **Impacto Liquibase y Rollback:** incorporará la migración aditiva `db.schemes-shn-signature-audit.xml` (tabla `s100_signature_audit_log`), actualizando aquí el paso de verificación de migración y el comando de `DROP TABLE` / restauración en caso de *rollback* a `v1.0.4`.
-  - Procedimiento operativo de rotación de `/DATA/pisac/secom/secom_keystore.jks` y disparo de `POST /admin-api/secom/resign-published` desde la consola de `functional-admin`.
+- **`[CONFIRMADO — spec-005]` `intent-005` — Gobernanza OHI, Re-firma Masiva S-124 y Bitácora Auditable (`V11-09`):**
+  1. **Variables opcionales de cripto-agilidad en `ping-api/.env`** (documentadas en `.env.example`; conservan por defecto los alias y algoritmos OHI ECDSA P-384 si se omiten):
+     ```dotenv
+     #KEYSTORE_PATH=/DATA/pisac/secom/secom_keystore.jks
+     #KEYSTORE_TYPE=JKS
+     #KEYSTORE_S100_CA_ALIAS=s100_root
+     #KEYSTORE_S100_SIGNING_ALIAS=shn
+     #KEYSTORE_S100_SIGNING_ALGORITHM=SHA384withECDSA
+     #KEYSTORE_SECOM_CA_ALIAS=secom_root
+     #KEYSTORE_SECOM_SIGNING_ALIAS=ping_secom
+     #KEYSTORE_SECOM_DIGITAL_SIGNATURE_ALGORITHM=SHA2_384_WITH_ECDSA
+     #KEYSTORE_SECOM_COMPRESSION_FLAG=false
+     ```
+  2. **Verificación post-arranque de la migración Liquibase `s100_signature_audit_log` (`db.schemes-shomar-signature-audit.xml`):**
+     ```bash
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+       "SELECT id, filename, exectype FROM databasechangelog WHERE id = 'DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog';"
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c "\d s100_signature_audit_log"
+     ```
+     *(Compatibilidad de Rollback: `s100_signature_audit_log` es una tabla 100 % nueva sin claves foráneas entrantes desde entidades existentes; un rollback del `.jar` a `v1.0.4`/`v1.0.5` valida limpio con `hibernate.ddl-auto=validate` en `< 5 min` conservando intacta la bitácora).*
+  3. **Procedimiento operativo de instalación/rotación de certificado OHI y re-firma masiva de advertencias en vigencia:**
+     1. Respaldar el almacén previo e instalar el nuevo almacén en `/DATA/pisac/secom/secom_keystore.jks` con propietario `pisac:pisac` y permisos `0600` (si cambió `KEYSTORE_PASSWORD` o algún alias en `ping-api/.env`, reiniciar `ping-api`; si se mantuvo la misma ruta, clave y alias, `ping-api` carga el nuevo archivo en caliente).
+     2. Verificar estado público X.509 de los certificados activos (desde la vista `/administration/s124-secom` como `functional-admin` una vez desplegado `ping-web`, o vía API local autenticada con token JWT de `functional-admin`):
+        - `GET /admin-api/secom/certificates-status` -> confirmar `keystoreAvailable: true`, `embeddedTestKeystore: false` (en producción `183`; en `182` puede ser `true` si se valida con el almacén de prueba) y `validityStatus: "VALID"` en los 4 alias (`shn`, `s100_root`, `ping_secom`, `secom_root`), sin exposición de rutas ni secretos.
+     3. Ejecutar la re-firma masiva atómica de todas las advertencias náuticas S-124 publicadas en vigencia:
+        - `POST /admin-api/secom/resign-published` -> confirmar HTTP `200 OK`, `packagesFailedCount: 0` y anotar `batchId`. *(Si hubiera otra ejecución simultánea en vuelo, responde `409 Conflict` con `code: "secom.resign.already-in-progress"`).*
+     4. Verificar trazabilidad OHI en la bitácora (`GET /admin-api/secom/signature-audit?page=0&size=20` o consulta SQL directa) y descarga SECOM M2M:
+        ```bash
+        docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+          "SELECT signed_at_utc, batch_id, operation_type, status, dataset_identifier, s100_cert_serial, secom_cert_serial, triggered_by FROM s100_signature_audit_log ORDER BY signed_at_utc DESC LIMIT 10;"
+        curl -fsSG "https://pisac.shn.gob.ve/secom/${INST}/v1/object" --data-urlencode "page=1" --data-urlencode "pageSize=1" | head -c 400
+        ```
 - **`[PENDIENTE]` `intent-006` — Parches CVE Maven/NPM y Pinning Docker (`V11-16..18`):**
   - Lista exacta de imágenes Docker fijadas (sin `:latest` y sin `mailpit` en `docker-compose.prod.yml`), pre-descarga (`docker compose -f docker-compose.prod.yml pull`) y recreación controlada de contenedores de soporte en `127.0.0.1`.
 - **`[PENDIENTE]` `intent-007` — CI GitHub Actions y SBOM CycloneDX (`V11-19`):**

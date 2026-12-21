@@ -1,13 +1,13 @@
 # PISAC — Plataforma de Información de Seguridad Acuática
 
-**Servicio de Hidrografía, Oceanografía, Meteorología y Cartografiado Náutico (SHN Venezuela)**
+**Servicio de Hidrografía, Oceanografía, Meteorología y Cartografiado Náutico (SHOMAR Venezuela)**
 *Oficina Coordinadora de Hidrografía y Navegación (OCHINA Venezuela)*
 
 ---
 
 ## 1. Descripción general
 
-**PISAC** es el sistema piloto institucional del **SHN** de la República Bolivariana de Venezuela para la producción, publicación y difusión de **advertencias náuticas** y **avisos a los navegantes** en los espacios acuáticos bajo jurisdicción nacional, el cual inicia su fase de pruebas y validación pre-operacional.
+**PISAC** es el sistema piloto institucional del **SHOMAR** de la República Bolivariana de Venezuela para la producción, publicación y difusión de **advertencias náuticas** y **avisos a los navegantes** en los espacios acuáticos bajo jurisdicción nacional, el cual inicia su fase de pruebas y validación pre-operacional.
 
 La plataforma forma parte de la transición del SHN al marco **S-100** de la **Organización Hidrográfica Internacional (OHI / IHO)**. Implementa la especificación de producto **IHO S-124 (*Navigational Warnings*)**.
 
@@ -43,7 +43,7 @@ git clone --recurse-submodules https://github.com/shnve/pisac.git
 
 ```mermaid
 flowchart LR
-    SHN["SHN y organismos<br/>emiten los avisos"] --> WEB
+    SHOMAR["SHOMAR y organismos<br/>emiten los avisos"] --> WEB
     NAV["Navegantes y<br/>sector marítimo"] <--> WEB
 
     subgraph PISAC["PISAC"]
@@ -69,7 +69,7 @@ flowchart LR
 
 ## 6. Contacto institucional
 
-- **Institución:** Servicio de Hidrografía, Oceanografía, Meteorología y Cartografiado Náutico (SHN Venezuela), Playa Grande, La Guaira, Venezuela.
+- **Institución:** Servicio de Hidrografía, Oceanografía, Meteorología y Cartografiado Náutico (SHOMAR Venezuela), Playa Grande, La Guaira, Venezuela.
 - **Página web:** [www.shn.gob.ve](https://www.shn.gob.ve/)
 - **Correo técnico:** `shnti@shn.gob.ve`
 - **GitHub:** [github.com/shnve](https://github.com/shnve)

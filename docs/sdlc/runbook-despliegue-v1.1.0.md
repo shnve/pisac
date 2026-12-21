@@ -3,7 +3,7 @@
 - **Sistema:** PISAC (*Plataforma de Información de Seguridad Acuática* — SHOMAR Venezuela)
 - **Línea base en producción actual:** `v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` y `DB.Data.SHOMAR.Institutional_Rebrand`)
 - **Rama candidata:** `release/v1.1.0` en `ping-api` y `ping-web`
-- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`**, **`spec-005` (`ping-api + ping-web`)** y **`spec-006` (`Etapas 3A..3D`, verificado en `192.168.2.182` para pase a `192.168.2.183`)** (secciones de `intent-007` a `intent-008` reservadas al final).
+- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`**, **`spec-005` (`ping-api + ping-web`)**, **`spec-006` (`Etapas 3A..3D`, verificado en `192.168.2.182` para pase a `192.168.2.183`)** y **`spec-007` (`V11-19`, CI y SBOM CycloneDX verificados en verde en GitHub Actions)** (sección de `intent-008` reservada al final).
 - **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-005` solo se añaden *changesets* 100 % aditivos —`db.schemes-shomar-secom-spatial-indexes.xml` y la nueva tabla independiente `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml`—, compatibles sin cambios de columnas previas con `v1.0.4`/`v1.0.5`).
 
 ---
@@ -438,7 +438,11 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respe
     - `confluentinc/cp-zookeeper:7.3.2@sha256:5971e800825ce61670124ff8c23f99ce42d95f6592bad4e9a9a77063f7a58af2`
     - `libretranslate/libretranslate:v1.9.6@sha256:1de2d7056bb8ad607a412f4563d9abe324ff632b43b5be9428bcc8e213aebb32`
     - `clamav/clamav:stable_base@sha256:ee425afd8686954aa1cb6588d92d38ede7b26323e8a1c16b4a9fa1d05032463a` (`clamav/docker-compose.yml`)
-- **`[PENDIENTE]` `intent-007` — CI GitHub Actions y SBOM CycloneDX (`V11-19`):**
-  - Compuerta previa al despliegue exigiendo check verde de `.github/workflows/ci.yml` (`gitleaks`, suites UTC y artefactos SBOM `bom.json` archivados para la versión).
+- **`[CONFIRMADO — spec-007]` `intent-007` — CI GitHub Actions y SBOM CycloneDX (`V11-19`):**
+  - Compuerta previa al despliegue en `192.168.2.183` **verificada en verde en GitHub Actions (21-dic-2026)** sobre `.github/workflows/ci.yml` (`gitleaks` `v8.24.2` con `fetch-depth: 0`, suites de prueba en UTC, validación `0` archivos `.map` y generación de SBOM CycloneDX `1.6` JSON):
+    - `shnve/ping-api` (`release/v1.1.0`, Run `#3`, commit `9bba1da`, `7m 11s`) -> en verde + artefacto **`ping-api-sbom-cyclonedx`** (`target/bom.json`).
+    - `shnve/ping-web` (`release/v1.1.0`, Run `#3`, commit `736789d`, `3m 42s`) -> en verde + artefacto **`ping-web-sbom-cyclonedx`** (`bom.json`).
+    - `shnve/pisac` (`main`, Run `#3`, commit `31b92b9`, `25s`) -> en verde (`Secret Scan & Submodule Hygiene`).
+  - Antes de ejecutar el corte final (`intent-008`), conservar archivados ambos artefactos `bom.json` del release candidato.
 - **`[PENDIENTE]` `intent-008` — Certificación Externa S-100/SECOM, Documentación y Corte `v1.1.0` (`V11-10`, `V11-20..22`):**
   - Validación final con verificador `SECOMLib` / **BLUEMAP**, sincronización con `docs-internos` (`Manual_Instalacion_Produccion_PISAC.md`, `Respaldos_PISAC.md` con `age -pq`), `CHANGELOG.md` (EUPL v1.2 Art. 5) y secuencia supervisada de `git merge` a `main` + tags anotados `v1.1.0`.

@@ -3,7 +3,7 @@
 - **Sistema:** PISAC (*Plataforma de Información de Seguridad Acuática* — SHOMAR Venezuela)
 - **Línea base en producción actual:** `v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` y `DB.Data.SHOMAR.Institutional_Rebrand`)
 - **Rama candidata:** `release/v1.1.0` en `ping-api` y `ping-web`
-- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`** y **`spec-005` (`ping-api + ping-web`)** (secciones de `intent-006` a `intent-008` reservadas al final).
+- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`**, **`spec-005` (`ping-api + ping-web`)** y **`spec-006` (`Etapas 3A..3D`, verificado en `192.168.2.182` para pase a `192.168.2.183`)** (secciones de `intent-007` a `intent-008` reservadas al final).
 - **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-005` solo se añaden *changesets* 100 % aditivos —`db.schemes-shomar-secom-spatial-indexes.xml` y la nueva tabla independiente `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml`—, compatibles sin cambios de columnas previas con `v1.0.4`/`v1.0.5`).
 
 ---
@@ -46,6 +46,21 @@ Ejecutar **antes** de detener servicios o actualizar código en el servidor prod
 5. **Pre-requisitos del host (`spec-002` `A.3`):**
    - Usuario dedicado `pisac` **sin `sudo`** y **fuera del grupo `docker`** (`id pisac`), con **GDAL nativo** instalado en el host (`gdalinfo --version`, `>= 3.8`) si se mantiene activo el drop-in `ping-api-endurecimiento.conf` (`PrivateTmp=yes`).
    - Directorio `/DATA/pisac/dumps` creado con permisos para `pisac:pisac` (`HeapDumpPath` en `ping-api.service`).
+6. **Respaldo previo del volumen Docker `db_geoserver_data` (`spec-006` `DA-5`, `192.168.2.183`):**
+   - Además del respaldo de `/var/www/pisac/browser` y `/etc/nginx/snippets/pisac-seguridad.conf` ejecutado en el punto 3, respaldar el volumen `db_geoserver_data` antes de recrear `geoserver_local` (GeoServer no garantiza *downgrade* del `data_dir`):
+     ```bash
+     docker run --rm -v db_geoserver_data:/data:ro -v "/DATA/pisac/backups/pre-v1.1.0-${STAMP}:/backup" \
+       alpine tar -czf /backup/db_geoserver_data.tar.gz -C /data .
+     ls -lh "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/db_geoserver_data.tar.gz" \
+            "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/snippets/pisac-seguridad.conf"
+     ```
+7. **Prerrequisito `DA-9` de lista negra antes de `docker compose up -d` (`spec-006`, `192.168.2.183`):**
+   - Confirmar que `db/keycloak-password-blacklist.txt` exista como **archivo regular** (`LF`, no vacío) en `183` **ANTES** de levantar contenedores, para evitar que Docker cree un directorio vacío en el *bind mount* `:ro`:
+     ```bash
+     test -f /home/pisac/pisac_prod/ping-api/db/keycloak-password-blacklist.txt && \
+       wc -l /home/pisac/pisac_prod/ping-api/db/keycloak-password-blacklist.txt
+     ```
+   - Confirmar también en `/home/pisac/pisac_prod/ping-api/.env` que `SMTP_HOST=mail.shn.gob.ve` (nunca `localhost:1025`, ya que `mailpit` se retira del Compose productivo).
 
 ---
 
@@ -73,6 +88,9 @@ PING_LOG_LEVEL_SECURITY=warn
 PING_LOG_LEVEL_KEYCLOAK=warn
 PING_LOG_LEVEL_JDBC=warn
 PING_LOG_LEVEL_HIBERNATE=warn
+
+# Imagen GDAL fijada por digest (spec-006 3C; solo fallback si no hay GDAL nativo en el host)
+GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c40f40a752d3d83e6a1712c3ea49c75639ed1b7dbab5c64a
 ```
 
 > **Nota sobre `PING_SERVICES_URL` (`spec-003` D-8):** el cambio `PING_SERVICES_URL=http://localhost:8180/auth` en `.env.example` aplica a **estaciones de desarrollo local** para paridad con el proxy `/auth` de Angular. En producción verificar que `PING_SERVICES_URL` / `PING_SERVICES_EXT_URL` conserve la ruta `/auth` ya operativa del servidor (`https://pisac.shn.gob.ve/auth` o `http://127.0.0.1:8180/auth` según el perfil activo).
@@ -99,6 +117,23 @@ PING_LOG_LEVEL_HIBERNATE=warn
      ```bash
      sudo nginx -t && sudo systemctl reload nginx
      ```
+3. **Parcheo de binario Nginx (`USN-9159-1`), `proxy_hide_header` y verificación sin duplicados en `192.168.2.183` (`spec-006` Etapa 3D):**
+   - Confirmar que el `pisac-seguridad.conf` copiado incluya `proxy_hide_header X-Content-Type-Options;`, `proxy_hide_header X-Frame-Options;` y `proxy_hide_header Referrer-Policy;` a nivel `server` antes de los `location` internos, y que **ningún `location` con `proxy_pass` defina `add_header` propio** (en el sitio solo `location ^~ /map/` define `add_header` para estáticos desde `/srv/mapa/`, sin `proxy_pass`).
+   - Verificar versión del paquete del sistema: `dpkg-query -W nginx` debe ser **`>= 1.24.0-2ubuntu7.20`** (`USN-9159-1`). Si se actualiza el paquete `nginx`, ejecutar **`sudo systemctl restart nginx`** (no solo `reload`) para reemplazar el proceso maestro; si solo se recarga configuración (`reload`), esperar **2–3 s** para drenar *workers* antiguos antes de probar con `curl`.
+   - Recordar activar `Strict-Transport-Security` (HSTS) **solo** en el bloque `listen 443 ssl` con el certificado TLS definitivo operativo.
+   - Validar cabeceras usando `Host: pisac.shn.gob.ve` (no `127.0.0.1` directo si `default_server` responde `503`), confirmando que `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` y `Referrer-Policy: strict-origin-when-cross-origin` salgan **UNA sola vez**:
+     ```bash
+     sleep 3
+     for PATH_CHECK in \
+       "/api/cartography/band-extents" \
+       "/admin-api/public-users" \
+       "/geoserver/web/" \
+       "/auth/realms/ping-pro/.well-known/openid-configuration"; do
+       echo "=== ${PATH_CHECK} ==="
+       curl -skI --resolve pisac.shn.gob.ve:443:127.0.0.1 "https://pisac.shn.gob.ve${PATH_CHECK}" \
+         | grep -iE "^(HTTP/|x-content-type-options:|x-frame-options:|referrer-policy:|cache-control:)"
+     done
+     ```
 
 ---
 
@@ -112,18 +147,20 @@ PING_LOG_LEVEL_HIBERNATE=warn
    - Confirmar que *Realm Settings -> Security Defenses -> Headers* conserve los valores por defecto (`X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-src 'self'; frame-ancestors 'self'; object-src 'none';`).
 3. **Instalar `pisac-blacklist.txt` (con variantes `shn*` y `shomar*`) y ejecutar `keycloak-seguridad-sesion.sh` (`spec-002` + `v1.0.4`):**
    - Verificar que `ping-api/db/keycloak-password-blacklist.txt` esté en `LF` e incluya `shn@123456`, `shn12345678!`, `shomar@123456` y `shomar12345678!`.
-   - Ejecutar de forma idempotente el script pasando la credencial por variable de entorno (sin dejarla en `history` si se carga desde variable protegida o `read -rs`):
+   - Ejecutar de forma idempotente el script pasando la credencial por variable de entorno (sin dejarla en `history` si se carga desde variable protegida o `read -rs`). **En `192.168.2.183` ejecutar SIN sufijo `(DEV)` en `KC_SMTP_DISPLAY_NAME`** (usar el nombre productivo por defecto `PISAC - SHOMAR Venezuela`):
      ```bash
+     # Confirmar montaje de solo lectura (RW=false) tras levantar el contenedor (spec-006 DA-9)
+     docker inspect -f '{{range .Mounts}}{{if eq .Destination "/opt/keycloak/data/password-blacklists/pisac-blacklist.txt"}}RW={{.RW}}{{end}}{{end}}' ping_keycloak
+
      cd /home/pisac/pisac_prod/ping-api/db
      read -rsp "KC_ADMIN_PASSWORD: " KC_ADMIN_PASSWORD && echo
      export KC_ADMIN_PASSWORD
      KC_SERVER_URL="http://localhost:8080/auth" \
-     KC_SMTP_DISPLAY_NAME="PISAC - SHOMAR Venezuela" \
        ./keycloak-seguridad-sesion.sh ping_keycloak
      unset KC_ADMIN_PASSWORD
      ```
    - **Qué aplica este script en `ping-pro` y `ping-public`:**
-     - Copia `keycloak-password-blacklist.txt` a `/opt/keycloak/data/password-blacklists/pisac-blacklist.txt`.
+     - Con el montaje `:ro` activo (`spec-006` `D-7`), detecta el volumen en `docker inspect` y **omite `docker cp`** (`>> Lista negra montada en solo lectura; se omite docker cp`), conservando `docker cp` solo como respaldo si el montaje no existiera.
      - Fija `passwordPolicy`: `length(10) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and regexPattern(^[A-Za-z0-9!@#$%^&*\x28\x29_=+.,?-]{10,128}$) and notUsername(undefined) and notEmail(undefined) and passwordHistory(5) and passwordBlacklist(pisac-blacklist.txt)`.
      - Activa rotación de refresh tokens (`revokeRefreshToken=true`, `refreshTokenMaxReuse=0`), timeouts de inactividad (`600 s` `ping-pro` / `1800 s` `ping-public`), protección anti-fuerza bruta y `pkce.code.challenge.method=S256` en `ping-web`.
      - Mapea los roles estrictamente necesarios (`functional-admin`, `service-user` y `realm-management` del service account de `ping-admin`) y desactiva `fullScopeAllowed=false` en `ping-web` y `ping-admin`.
@@ -131,9 +168,32 @@ PING_LOG_LEVEL_HIBERNATE=warn
 
 ---
 
-## 4. Despliegue de `ping-api` y `ping-web`
+## 4. Despliegue de Contenedores Docker, `ping-api` y `ping-web`
 
-### 4.1 Backend `ping-api` (Liquibase y migración aditiva sobre la línea base `v1.0.5`)
+### 4.0 Contenedores de Soporte fijados por `@sha256` y ClamAV (`spec-006` Etapa 3C, `192.168.2.183`)
+
+1. **Actualizar servicios productivos con `--remove-orphans` (retira `ping-mailpit` si existiera) y `clamav`:**
+   ```bash
+   cd /home/pisac/pisac_prod/ping-api
+   git checkout release/v1.1.0   # o tag v1.1.0 en el corte final
+   test -f db/keycloak-password-blacklist.txt
+
+   # Pre-descarga y recreación controlada (añadir -f docker-compose.keycloak-prod.yml si ya opera en modo start)
+   docker compose -f db/docker-compose.prod.yml pull
+   docker compose -f db/docker-compose.prod.yml up -d --remove-orphans
+   docker compose -f clamav/docker-compose.yml pull
+   docker compose -f clamav/docker-compose.yml up -d
+   docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Ports}}"
+   ```
+2. **Verificar JDK `21.0.13.1` LTS (Java4Shell `CA-C5`) e inactividad de `opentelemetry-javaagent.jar` en GeoServer:**
+   ```bash
+   docker exec ping_keycloak java -version 2>&1 | head -n 2
+   docker exec geoserver_local java -version 2>&1 | head -n 2
+   # Confirmar ausencia de -javaagent para opentelemetry-javaagent.jar en la JVM de GeoServer
+   docker exec geoserver_local sh -c 'tr "\0" " " < /proc/1/cmdline; echo' | grep -v "javaagent"
+   ```
+
+### 4.1 Backend `ping-api` (Liquibase, Etapa 3D y migración aditiva sobre la línea base `v1.0.5`)
 
 1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..005`):**
    - En producción (`v1.0.5`) ya se encuentran aplicados tanto `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, `v1.0.4`) como `db.schemes-shomar-user-manual-onboarding.xml` (`v1.0.5`), sin edición de ningún *changeset* histórico (paridad MD5 intacta en `databasechangelog`, con `LF` garantizado por `.gitattributes`).
@@ -147,10 +207,27 @@ PING_LOG_LEVEL_HIBERNATE=warn
    git checkout release/v1.1.0   # o tag v1.1.0 en el corte final
    mvn clean package -DskipTests
 
-   # Actualizar plantilla systemd (User=pisac, -Duser.timezone=UTC, -Dserver.address=127.0.0.1, niveles WARN/INFO)
+   # Actualizar plantilla systemd (User=pisac, -Duser.timezone=UTC, -Dserver.address=127.0.0.1, niveles WARN/INFO).
+   # Conservar -XX:-UseBASE64Intrinsics en ping-api.service (o en su drop-in) como defensa en profundidad.
+   grep -F -- "-XX:-UseBASE64Intrinsics" db/servidor/ping-api.service /etc/systemd/system/ping-api.service* || true
    sudo cp db/servidor/ping-api.service /etc/systemd/system/ping-api.service
    sudo systemctl daemon-reload
    sudo systemctl restart ping-api
+
+   # Esperar con polling a /actuator/health (el arranque completo supera ~12 s) — CA-A2
+   for i in $(seq 1 30); do
+     if curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+       echo "ping-api UP (${i}s)"; break
+     fi
+     sleep 2
+   done
+
+   # Validar Cache-Control público en band-extents y rate limiter CA-A5 (5 x HTTP 400 de 604 B + 6.ª = HTTP 429 de 0 B)
+   curl -fsSI http://127.0.0.1:8080/api/cartography/band-extents | grep -i "^cache-control:"
+   for i in 1 2 3 4 5 6; do
+     curl -s -o /dev/null -w "intento ${i}: HTTP %{http_code} (%{size_download} B)\n" \
+       -X POST http://127.0.0.1:8080/api/users -H "Content-Type: application/json" -d '{}'
+   done
    ```
 
 ### 4.2 Frontend `ping-web` (Tokens OIDC en memoria y Silent SSO — `spec-003`)
@@ -168,6 +245,7 @@ PING_LOG_LEVEL_HIBERNATE=warn
 2. **Publicación atómica en `/var/www/pisac/browser/`:**
    ```bash
    sudo rsync -a --delete /home/pisac/pisac_prod/ping-web/dist/ping-web/browser/ /var/www/pisac/browser/
+   sudo chown -R www-data:www-data /var/www/pisac/browser
    ```
    - **Efecto esperado en usuarios activos (`spec-003` R-4):** los navegadores que tenían sesión abierta con `v1.0.4` limpiarán automáticamente las claves heredadas de `localStorage` (`AuthTokenStore` migración `B.3`); bastará un único clic en «Iniciar sesión» y la cookie SSO de Keycloak reautenticará sin pedir contraseña nuevamente.
 
@@ -201,6 +279,30 @@ PING_LOG_LEVEL_HIBERNATE=warn
   - En el portal como `functional-admin`, la vista `/administration/s124-secom` carga el estado X.509 de los certificados activos, el panel de re-firma masiva de advertencias en vigencia y la tabla paginada de bitácora (oculta para `service-user`).
 - [ ] **Identidad institucional `SHOMAR` (`v1.0.4`):**
   - Encabezado, pie de página, Swagger (`/swagger-ui/`), tema de login Keycloak y remitente de correos muestran `SHOMAR`, manteniendo los dominios `@shn.gob.ve` y metadatos técnicos S-100/S-124 intactos.
+- [ ] **GeoServer `3.0.2` con *workspace* real (`pisac_shn`) y puerto interno de `192.168.2.183` (`spec-006` Etapa 3C):**
+  - Consultar `WMS GetMap` sobre `pisac_shn:cartografia_ve` y `pisac_shn:cartografia_ve_pdf` (contra el puerto loopback configurado en `183`, ej. `127.0.0.1:8082`, y vía `/geoserver/pisac_shn/wms`) verificando `HTTP 200` y **`Content-Type: image/png`** real (no `application/vnd.ogc.se_xml`):
+    ```bash
+    GEOSERVER_PORT="${GEOSERVER_PORT:-8082}"
+    for LAYER in "pisac_shn:cartografia_ve" "pisac_shn:cartografia_ve_pdf"; do
+      curl -fsSI "http://127.0.0.1:${GEOSERVER_PORT}/geoserver/pisac_shn/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=${LAYER}&STYLES=&SRS=EPSG:4326&BBOX=-73.5,8.0,-58.0,16.5&WIDTH=256&HEIGHT=256&FORMAT=image/png" \
+        | grep -iE "^(HTTP/|content-type:)"
+    done
+    ```
+- [ ] **Aceptación funcional `M-1..M-4` y *smoke test* de dependencias parcheadas (`spec-006` Etapas 3B / 3D):**
+  - **`M-1` (Boletín PDF y saneamiento HTML):** descarga de boletín oficial (`pdfMake` + captura atómica WMS por banda) y renderizado limpio de avisos/páginas estáticas con enlaces `target="_blank"` (`OWASP 20260101.1`, `jsoup 1.23.2`, `DOMPurify 3.5.2`).
+  - **`M-2` (PDF tabular):** exportación PDF de la tabla de advertencias con `> 1` página (`jsPDF 4.2.1` + `jspdf-autotable 5.0.9`) mostrando pie centrado `n/total`.
+  - **`M-3` (Visor cartográfico):** `LocalBasemapService` con `maplibre-gl 5.24.1`, cambio de idioma ES/EN en caliente, sin fronteras ni topónimos políticos y *pan* continuo.
+  - **`M-4` (Sesión OIDC PKCE + lista negra `:ro`):** login/refresh/logout con tokens en memoria, `RW=false` en `pisac-blacklist.txt` y rechazo opcional de clave en lista negra (`shomar@123456`).
+  - ***Smoke test* de adjuntos, SSE/Kafka y QueryDSL:** carga aceptada de adjunto legítimo (`pdf`/`docx`) y rechazo de extensión suplantada (Tika `3.2.3` + Bouncy Castle `jdk18on 1.86` + ClamAV), recepción de eventos/heartbeat SSE vía Kafka (`lz4-java 1.8.1` / `snappy-java 1.1.10.9`) y consultas filtradas/ordenadas con QueryDSL (`querydsl-jpa 5.1.0` sin `querydsl-apt`/`codegen` en `BOOT-INF/lib`).
+- [ ] **Verificación Trivy `CA-A6` en `192.168.2.183` *(opcional, si se ejecuta escaneo local)*:**
+  - Extraer `BOOT-INF/lib` del `.jar` en un directorio temporal y usar **`trivy rootfs`** (no `trivy fs`, que no inspecciona JARs anidados dentro del fat-JAR):
+    ```bash
+    TMP_LIB="$(mktemp -d)"
+    unzip -q /home/pisac/pisac_prod/ping-api/target/ping-api-0.36.2.jar 'BOOT-INF/lib/*' -d "$TMP_LIB"
+    trivy rootfs --scanners vuln --severity CRITICAL,HIGH "$TMP_LIB"
+    rm -rf "$TMP_LIB"
+    ```
+  - Comparar contra la línea base certificada en `182`: **`3 CRITICAL / 16 HIGH`** en `ping-api` (`CVE-2026-22732` mitigado + residuales diferidos a `v1.2.0` en `spec-006` §9.2.3.D), **`0 CRITICAL / 34 HIGH`** en `ping-web` y **`0 CRITICAL / 4 HIGH`** en Keycloak `26.8.2` (más el riesgo residual documentado de `opentelemetry-javaagent.jar` inactivo sin `-javaagent` en GeoServer `3.0.2`).
 
 ### 5.2 Plan de Rollback (`< 5 minutos`)
 
@@ -225,6 +327,17 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respe
      docker exec ping_keycloak /opt/keycloak/bin/kcadm.sh update "clients/$CID" -r "$REALM" -s fullScopeAllowed=true
      docker exec ping_keycloak /opt/keycloak/bin/kcadm.sh update "clients/$AID" -r "$REALM" -s fullScopeAllowed=true
    done
+   ```
+4. **Revertir snippet Nginx y/o contenedor GeoServer (`db_geoserver_data`) si aplica (`spec-006`):**
+   ```bash
+   # Nginx: restaurar snippet previo y recargar
+   sudo cp -a "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/snippets/pisac-seguridad.conf" /etc/nginx/snippets/pisac-seguridad.conf
+   sudo nginx -t && sudo systemctl reload nginx
+
+   # GeoServer (solo si se requiere volver a la imagen previa; NO ejecutar docker image prune antes de cerrar el smoke test):
+   docker stop geoserver_local
+   docker run --rm -v db_geoserver_data:/data -v "/DATA/pisac/backups/pre-v1.1.0-${STAMP}:/backup:ro" \
+     alpine sh -c 'rm -rf /data/* && tar -xzf /backup/db_geoserver_data.tar.gz -C /data'
    ```
 
 ---
@@ -313,8 +426,18 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respe
           "SELECT signed_at_utc, batch_id, operation_type, status, dataset_identifier, s100_cert_serial, secom_cert_serial, triggered_by FROM s100_signature_audit_log ORDER BY signed_at_utc DESC LIMIT 10;"
         curl -fsSG "https://pisac.shn.gob.ve/secom/${INST}/v1/object" --data-urlencode "page=1" --data-urlencode "pageSize=1" | head -c 400
         ```
-- **`[PENDIENTE]` `intent-006` — Parches CVE Maven/NPM y Pinning Docker (`V11-16..18`):**
-  - Lista exacta de imágenes Docker fijadas (sin `:latest` y sin `mailpit` en `docker-compose.prod.yml`), pre-descarga (`docker compose -f docker-compose.prod.yml pull`) y recreación controlada de contenedores de soporte en `127.0.0.1`.
+- **`[CONFIRMADO — spec-006]` `intent-006` — Parches CVE Maven/NPM y Pinning Docker (`V11-16..18`, Etapas `3A..3D`):**
+  - **Pasos operativos integrados en este runbook:** respaldo `db_geoserver_data` y prerrequisito `DA-9` `keycloak-password-blacklist.txt` (§1.6–1.7), `proxy_hide_header` y `USN-9159-1` en Nginx (§2.2.3), ejecución productiva de `keycloak-seguridad-sesion.sh` con montaje `:ro` `RW=false` (§3.3), actualización Docker con `--remove-orphans` + `clamav` + verificación OpenJDK `21.0.13.1` (§4.0), despliegue `ping-api` 3D con *polling* `/actuator/health` y validación `CA-A5`/`Cache-Control` (§4.1), despliegue `ping-web` 3B con `chown www-data:www-data` (§4.2) y verificaciones WMS `pisac_shn`, `M-1..M-4` y Trivy `rootfs` `CA-A6` (§5.1–5.2).
+  - **Inventario de imágenes productivas inmovilizadas por `@sha256` (`127.0.0.1`, sin `:latest` y sin `mailpit` en `docker-compose.prod.yml`):**
+    - `quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406`
+    - `kartoza/geoserver:3.0.2@sha256:cf408abf5acff0deee0f3e583d25482b2f1d3165db759d3621ff0132df7b93ae`
+    - `ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c40f40a752d3d83e6a1712c3ea49c75639ed1b7dbab5c64a`
+    - `postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93` (`docker-compose.keycloak-prod.yml`)
+    - `postgis/postgis:13-3.1@sha256:ec995cadee05ab51dcee4771c7781336fa49456c24b742ab9eb811f9bab195d6` (`db/Dockerfile`)
+    - `confluentinc/cp-kafka:7.3.2@sha256:724faab73e5a5d18a83f1f015a52dde0dfac32851dec62c5f0006d6125d45b99`
+    - `confluentinc/cp-zookeeper:7.3.2@sha256:5971e800825ce61670124ff8c23f99ce42d95f6592bad4e9a9a77063f7a58af2`
+    - `libretranslate/libretranslate:v1.9.6@sha256:1de2d7056bb8ad607a412f4563d9abe324ff632b43b5be9428bcc8e213aebb32`
+    - `clamav/clamav:stable_base@sha256:ee425afd8686954aa1cb6588d92d38ede7b26323e8a1c16b4a9fa1d05032463a` (`clamav/docker-compose.yml`)
 - **`[PENDIENTE]` `intent-007` — CI GitHub Actions y SBOM CycloneDX (`V11-19`):**
   - Compuerta previa al despliegue exigiendo check verde de `.github/workflows/ci.yml` (`gitleaks`, suites UTC y artefactos SBOM `bom.json` archivados para la versión).
 - **`[PENDIENTE]` `intent-008` — Certificación Externa S-100/SECOM, Documentación y Corte `v1.1.0` (`V11-10`, `V11-20..22`):**

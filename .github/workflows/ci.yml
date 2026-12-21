@@ -1,0 +1,64 @@
+# PISAC (spec-007 V11-19): Escaneo de secretos e higiene de gobernanza en el meta-repositorio integrador (sin duplicar builds de submodulos)
+name: CI — pisac meta-repo (Secret Scan & Governance)
+
+on:
+  push:
+    branches:
+      - main
+      - 'release/**'
+  pull_request:
+    branches:
+      - main
+      - 'release/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-and-governance-check:
+    name: Secret Scan (Gitleaks) & Submodule Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: '8.24.2'
+      GITLEAKS_SHA256: 'fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e'
+    steps:
+      - name: Checkout full meta-repo history (without private submodules)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          submodules: false
+          persist-credentials: false
+
+      - name: Install verified Gitleaks CLI and scan git history
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          chmod +x /tmp/gitleaks
+          /tmp/gitleaks version
+          /tmp/gitleaks git . --verbose --redact --exit-code 1
+
+      - name: Validate submodule URLs, forbidden files and SDLC documentation
+        run: |
+          set -euo pipefail
+          test -f .gitmodules
+          if grep -E 'url = ' .gitmodules | grep -vE 'https://github\.com/shnve/(ping-api|ping-web|pisac-docs)(\.git)?$'; then
+            echo "::error::.gitmodules contiene una URL fuera de la organizacion oficial github.com/shnve/"
+            exit 1
+          fi
+          if git ls-files | grep -E '(^|/)\.env$|(^|/).*\.(jks|p12|key|pem|age)$|^logs_produccion/'; then
+            echo "::error::Archivos secretos, almacenes criptograficos o volcados de produccion versionados en Git"
+            exit 1
+          fi
+          test -f .agent/rules/arquitectura.md
+          test -f .agent/rules/convenciones.md
+          test -f docs/sdlc/runbook-despliegue-v1.1.0.md
+          echo "Higiene de meta-repo y gobernanza SDLC verificada."

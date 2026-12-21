@@ -63,7 +63,7 @@ flowchart LR
 
 **PISAC** se basa en los componentes de código abierto del proyecto **PING**, desarrollado originalmente por el **SHOM** (*Service Hydrographique et Océanographique de la Marine*, Francia) bajo la **Licencia Pública de la Unión Europea (EUPL v1.2)** ([texto oficial](https://interoperable-europe.ec.europa.eu/collection/eupl/eupl-text-eupl-12)).
 
-`ping-api` y `ping-web` son *forks* de [`shom-fr/ping-api`](https://github.com/shom-fr/ping-api) y [`shom-fr/ping-web`](https://github.com/shom-fr/ping-web). Incorporan las adaptaciones hidrográficas, cartográficas, lingüísticas y operativas del **SHN Venezuela**, conservan los avisos de autoría originales (© Shom, 2020–2025) y se distribuyen conforme a la licencia **EUPL v1.2**.
+`ping-api` y `ping-web` son *forks* de [`shom-fr/ping-api`](https://github.com/shom-fr/ping-api) y [`shom-fr/ping-web`](https://github.com/shom-fr/ping-web). Incorporan las adaptaciones hidrográficas, cartográficas, lingüísticas y operativas de **SHOMAR Venezuela**, conservan los avisos de autoría originales (© Shom, 2020–2025) y se distribuyen conforme a la licencia **EUPL v1.2**. El detalle fechado de las modificaciones institucionales conforme al Artículo 5 de la EUPL v1.2 (incluyendo la versión **`v1.1.0`**) se documenta en [`CHANGELOG.md`](CHANGELOG.md), [`ping-api/CHANGELOG.md`](ping-api/CHANGELOG.md) y [`ping-web/CHANGELOG.md`](ping-web/CHANGELOG.md).
 
 ---
 

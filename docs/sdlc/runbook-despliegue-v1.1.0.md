@@ -1,10 +1,10 @@
 # Runbook Vivo de Pase a Producción — PISAC `v1.1.0`
 
 - **Sistema:** PISAC (*Plataforma de Información de Seguridad Acuática* — SHOMAR Venezuela)
-- **Línea base en producción actual:** `v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` y `DB.Data.SHOMAR.Institutional_Rebrand`)
+- **Línea base en producción actual:** `ping-api v1.0.5` / `ping-web v1.0.4` (incluye el rebranding institucional `SHN -> SHOMAR` con `DB.Data.SHOMAR.Institutional_Rebrand` en `v1.0.4` y el onboarding de manual institucional `db.schemes-shomar-user-manual-onboarding.xml` en `ping-api v1.0.5`)
 - **Rama candidata:** `release/v1.1.0` en `ping-api` y `ping-web`
-- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`**, **`spec-005` (`ping-api + ping-web`)**, **`spec-006` (`Etapas 3A..3D`, verificado en `192.168.2.182` para pase a `192.168.2.183`)** y **`spec-007` (`V11-19`, CI y SBOM CycloneDX verificados en verde en GitHub Actions)** (sección de `intent-008` reservada al final).
-- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-005` solo se añaden *changesets* 100 % aditivos —`db.schemes-shomar-secom-spatial-indexes.xml` y la nueva tabla independiente `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml`—, compatibles sin cambios de columnas previas con `v1.0.4`/`v1.0.5`).
+- **Estado del documento:** `VIVO` — Consolidado con los pasos confirmados de **`v1.0.4` / `v1.0.5` (`SHOMAR`)**, **`spec-001`**, **`spec-002`**, **`spec-003`**, **`spec-004`**, **`spec-005` (`ping-api + ping-web`)**, **`spec-006` (`Etapas 3A..3D`, verificado en `192.168.2.182` para pase a `192.168.2.183`)**, **`spec-007` (`V11-19`, CI y SBOM CycloneDX en GitHub Actions)**, **`spec-008` (`V11-10`, `V11-20..22`, certificación S-100/SECOM, extractor BLUEMAP y `CHANGELOG.md` EUPL v1.2)** y **`spec-009` (`Distribución Automática por Correo PDF / S-124 en Inglés`)**.
+- **Tiempo estimado de reversión (*rollback*):** `< 5 minutos` (hasta `spec-009` solo se añaden *changesets* 100 % aditivos —`db.schemes-shomar-secom-spatial-indexes.xml`, `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml` y `distribution_recipient` / `distribution_recipient_serie` en `db.schemes-shomar-distribution-recipients.xml`—, compatibles sin cambios de columnas previas con `ping-api v1.0.5` / `ping-web v1.0.4`).
 
 ---
 
@@ -12,7 +12,7 @@
 
 Ejecutar **antes** de detener servicios o actualizar código en el servidor productivo:
 
-1. **Verificación de estado previo y etiquetas activas (`v1.0.4`):**
+1. **Verificación de estado previo y etiquetas activas (`ping-api v1.0.5` / `ping-web v1.0.4`):**
    ```bash
    git -C /home/pisac/pisac_prod/ping-api describe --tags --always
    git -C /home/pisac/pisac_prod/ping-web describe --tags --always
@@ -21,7 +21,7 @@ Ejecutar **antes** de detener servicios o actualizar código en el servidor prod
    ```
 2. **Respaldo de bases de datos PostgreSQL (`ping_api_db` y `ping_keycloak_db`):**
    - Generar volcado lógico con `pg_dump -Fc` (formato *custom* comprimido) tanto de la base geoespacial `ping-api` como de la base dedicada de Keycloak (`ping_keycloak_db`), verificando tamaño no nulo (`> 0` bytes) y cifrado con `age` según la política operativa de respaldos.
-   - Registrar el último `id` ejecutado en `databasechangelog` para confirmar que `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, introducido en `v1.0.4`) ya figura como `EXECUTED`:
+   - Registrar el último `id` ejecutado en `databasechangelog` para confirmar que `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, `v1.0.4`) y `db.schemes-shomar-user-manual-onboarding.xml` (`v1.0.5`) ya figuran como `EXECUTED`:
      ```bash
      docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
        "SELECT id, author, filename, orderexecuted, md5sum FROM databasechangelog ORDER BY orderexecuted DESC LIMIT 5;"
@@ -43,8 +43,9 @@ Ejecutar **antes** de detener servicios o actualizar código en el servidor prod
      ls -l /DATA/pisac/secom/secom_keystore.jks
      sudo cp -a /DATA/pisac/secom/secom_keystore.jks "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/"
      ```
-5. **Pre-requisitos del host (`spec-002` `A.3`):**
+5. **Pre-requisitos del host (`spec-002` `A.3` + `spec-009` Java2D headless):**
    - Usuario dedicado `pisac` **sin `sudo`** y **fuera del grupo `docker`** (`id pisac`), con **GDAL nativo** instalado en el host (`gdalinfo --version`, `>= 3.8`) si se mantiene activo el drop-in `ping-api-endurecimiento.conf` (`PrivateTmp=yes`).
+   - Paquetes de fuentes TrueType del sistema disponibles (`fontconfig` y `fonts-dejavu-core`: verificar con `fc-list | head -n 5`) para el renderizado Java2D headless (`-Djava.awt.headless=true`) del recuadro cartográfico en boletines PDF (`WarningEnglishPdfService`).
    - Directorio `/DATA/pisac/dumps` creado con permisos para `pisac:pisac` (`HeapDumpPath` en `ping-api.service`).
 6. **Respaldo previo del volumen Docker `db_geoserver_data` (`spec-006` `DA-5`, `192.168.2.183`):**
    - Además del respaldo de `/var/www/pisac/browser` y `/etc/nginx/snippets/pisac-seguridad.conf` ejecutado en el punto 3, respaldar el volumen `db_geoserver_data` antes de recrear `geoserver_local` (GeoServer no garantiza *downgrade* del `data_dir`):
@@ -60,17 +61,21 @@ Ejecutar **antes** de detener servicios o actualizar código en el servidor prod
      test -f /home/pisac/pisac_prod/ping-api/db/keycloak-password-blacklist.txt && \
        wc -l /home/pisac/pisac_prod/ping-api/db/keycloak-password-blacklist.txt
      ```
-   - Confirmar también en `/home/pisac/pisac_prod/ping-api/.env` que `SMTP_HOST=mail.shn.gob.ve` (nunca `localhost:1025`, ya que `mailpit` se retira del Compose productivo).
+   - Confirmar también en `/home/pisac/pisac_prod/ping-api/.env` que `SMTP_HOST=mail.shn.gob.ve` (nunca `localhost:1025`, ya que `mailpit` se retira del Compose productivo), `PING_PORTAL_URL=https://pisac.shn.gob.ve` (utilizada en enlaces y código QR de los boletines PDF en inglés) y `GEOSERVER_URL=http://localhost:8082/geoserver` (o `http://127.0.0.1:8082/geoserver`).
 
 ---
 
 ## 2. Variables de Entorno (`.env`) y Nginx
 
-### 2.1 Variables nuevas y actualizadas en `ping-api/.env` (`v1.0.4` + `spec-002`)
+### 2.1 Variables nuevas y actualizadas en `ping-api/.env` (`v1.0.4`/`v1.0.5` + `spec-002` + `spec-009`)
 
 Verificar o añadir en `/home/pisac/pisac_prod/ping-api/.env` (conservando permisos `0600` y finales de línea `LF`, sin exponer secretos en línea de comandos):
 
 ```dotenv
+# URL pública del portal y GeoServer interno verificados para QR, enlaces y captura WMS de boletines PDF (spec-009)
+PING_PORTAL_URL=https://pisac.shn.gob.ve
+GEOSERVER_URL=http://localhost:8082/geoserver
+
 # Remitente institucional alineado con v1.0.4 (SHOMAR; dominios @shn.gob.ve intactos)
 SMTP_FROM_DISPLAY_NAME=PISAC - SHOMAR Venezuela
 
@@ -178,9 +183,9 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
    git checkout release/v1.1.0   # o tag v1.1.0 en el corte final
    test -f db/keycloak-password-blacklist.txt
 
-   # Pre-descarga y recreación controlada (añadir -f docker-compose.keycloak-prod.yml si ya opera en modo start)
-   docker compose -f db/docker-compose.prod.yml pull
-   docker compose -f db/docker-compose.prod.yml up -d --remove-orphans
+   # Pre-descarga y recreación controlada en producción (incluye keycloak_db PostgreSQL 16 dedicado)
+   docker compose -f db/docker-compose.prod.yml -f db/docker-compose.keycloak-prod.yml pull
+   docker compose -f db/docker-compose.prod.yml -f db/docker-compose.keycloak-prod.yml up -d --remove-orphans
    docker compose -f clamav/docker-compose.yml pull
    docker compose -f clamav/docker-compose.yml up -d
    docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Ports}}"
@@ -195,19 +200,20 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
 
 ### 4.1 Backend `ping-api` (Liquibase, Etapa 3D y migración aditiva sobre la línea base `v1.0.5`)
 
-1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..005`):**
+1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..009`):**
    - En producción (`v1.0.5`) ya se encuentran aplicados tanto `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, `v1.0.4`) como `db.schemes-shomar-user-manual-onboarding.xml` (`v1.0.5`), sin edición de ningún *changeset* histórico (paridad MD5 intacta en `databasechangelog`, con `LF` garantizado por `.gitattributes`).
-   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** dos migraciones 100 % aditivas:
+   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** tres migraciones 100 % aditivas:
      1. `db.schemes-shomar-secom-spatial-indexes.xml` (`DB.Schemes.SHOMAR.Secom.SpatialAndTemporalIndexes`, introducida en `spec-004`): índices funcionales GiST `ST_Transform(geom, 4326)` y B-tree.
-     2. `db.schemes-shomar-signature-audit.xml` (`DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog`, introducida en `spec-005`): tabla independiente *append-only* `s100_signature_audit_log` y sus 3 índices B-tree, sin modificar tablas ni tipos de columna existentes (`spring.jpa.hibernate.ddl-auto=validate` valida limpio).
-   - *(Ver en §6 `intent-004` e `intent-005` los comandos `psql` de comprobación post-arranque).*
+     2. `db.schemes-shomar-signature-audit.xml` (`DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog`, introducida en `spec-005`): tabla independiente *append-only* `s100_signature_audit_log` y sus 3 índices B-tree.
+     3. `db.schemes-shomar-distribution-recipients.xml` (`DB.Schemes.SHOMAR.Distribution.Recipients`, introducida en `spec-009`): tablas independientes `distribution_recipient` y `distribution_recipient_serie` (con `ON DELETE CASCADE` e índices B-tree), sin modificar tablas ni tipos de columna existentes (`spring.jpa.hibernate.ddl-auto=validate` valida limpio).
+   - *(Ver en §6 `intent-004`, `intent-005` e `intent-009` los comandos `psql` de comprobación post-arranque).*
 2. **Compilación y actualización de unidad `systemd` (`spec-002` `A.3`):**
    ```bash
    cd /home/pisac/pisac_prod/ping-api
    git checkout release/v1.1.0   # o tag v1.1.0 en el corte final
    mvn clean package -DskipTests
 
-   # Actualizar plantilla systemd (User=pisac, -Duser.timezone=UTC, -Dserver.address=127.0.0.1, niveles WARN/INFO).
+   # Actualizar plantilla systemd (User=pisac, -Djava.awt.headless=true, -Duser.timezone=UTC, -Dserver.address=127.0.0.1, niveles WARN/INFO).
    # Conservar -XX:-UseBASE64Intrinsics en ping-api.service (o en su drop-in) como defensa en profundidad.
    grep -F -- "-XX:-UseBASE64Intrinsics" db/servidor/ping-api.service /etc/systemd/system/ping-api.service* || true
    sudo cp db/servidor/ping-api.service /etc/systemd/system/ping-api.service
@@ -277,6 +283,11 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
   - La tabla `s100_signature_audit_log` existe en `ping_api_db` y registra `DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog` como `EXECUTED` en `databasechangelog`.
   - `GET /admin-api/secom/certificates-status` responde **`403`** sin token o con usuario `service-user`, y **`200 OK`** con JWT de `functional-admin` sin exponer rutas de disco ni secretos.
   - En el portal como `functional-admin`, la vista `/administration/s124-secom` carga el estado X.509 de los certificados activos, el panel de re-firma masiva de advertencias en vigencia y la tabla paginada de bitácora (oculta para `service-user`).
+- [ ] **Distribución Automática por Correo en Inglés — PDF / S-124 (`spec-009`):**
+  - Las tablas `distribution_recipient` y `distribution_recipient_serie` existen en `ping_api_db` y registran `DB.Schemes.SHOMAR.Distribution.Recipients` como `EXECUTED` en `databasechangelog`.
+  - `GET /admin-api/distribution-recipients` y `GET /admin-api/distribution-recipients/eligible-series` responden **`403`** sin token o con usuario `service-user`, y **`200 OK`** con JWT de `functional-admin`.
+  - En el portal como `functional-admin`, la vista `/administration/distribution-recipients` carga el catálogo de series con sus indicadores `S-124 + PDF` / `Solo PDF`, bloquea `S124` puro si solo se seleccionan series no elegibles (*Aviso a los Navegantes*) y permite administrar destinatarios activos/inactivos.
+  - Al aprobar la publicación (`PUBLISHED`) o cancelación (`CANCELLED`) de un aviso sobre una serie con destinatario activo de prueba, `ping-api` despacha post-commit el correo individual en inglés (`[PISAC - SHOMAR Venezuela] Published: ...` / `CANCELLED: ...`, pie legal SOLAS en inglés y logo `cid:pisac-logo`) adjuntando el Boletín PDF en inglés y/o `124VE00*E.ZIP` en `PUBLISHED`, y exclusivamente `*_CANCELLED.pdf` (sin `.ZIP` antiguo) en `CANCELLED`.
 - [ ] **Identidad institucional `SHOMAR` (`v1.0.4`):**
   - Encabezado, pie de página, Swagger (`/swagger-ui/`), tema de login Keycloak y remitente de correos muestran `SHOMAR`, manteniendo los dominios `@shn.gob.ve` y metadatos técnicos S-100/S-124 intactos.
 - [ ] **GeoServer `3.0.2` con *workspace* real (`pisac_shn`) y puerto interno de `192.168.2.183` (`spec-006` Etapa 3C):**
@@ -306,14 +317,14 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
 
 ### 5.2 Plan de Rollback (`< 5 minutos`)
 
-Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respecto a la línea base productiva `v1.0.5`, hasta `spec-005` solo se añaden índices en `db.schemes-shomar-secom-spatial-indexes.xml` y la tabla nueva no referenciada `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml`, sin alterar tablas ni columnas previas; Hibernate `ddl-auto=validate` ignora tablas adicionales no mapeadas, por lo que el `.jar` de `v1.0.5` arranca sin restaurar BD ni perder la evidencia de auditoría):
+Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respecto a la línea base productiva `v1.0.5`, hasta `spec-009` solo se añaden índices en `db.schemes-shomar-secom-spatial-indexes.xml` y las tablas nuevas no referenciadas por entidades heredadas `s100_signature_audit_log` en `db.schemes-shomar-signature-audit.xml` y `distribution_recipient` / `distribution_recipient_serie` en `db.schemes-shomar-distribution-recipients.xml`, sin alterar tablas ni columnas previas; Hibernate `ddl-auto=validate` ignora tablas adicionales no mapeadas, por lo que el `.jar` de `v1.0.5` arranca sin restaurar BD ni perder registros):
 
 1. **Revertir Frontend (`ping-web`) a `v1.0.4`:**
    ```bash
    sudo rsync -a --delete "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/browser-v1.0.4/" /var/www/pisac/browser/
    ```
    *(Los usuarios recuperan sesión automáticamente con la cookie SSO activa de Keycloak).*
-2. **Revertir Backend (`ping-api`) a `v1.0.4`:**
+2. **Revertir Backend (`ping-api`) a `v1.0.5`:**
    ```bash
    sudo cp -a "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/ping-api.env" /home/pisac/pisac_prod/ping-api/.env
    sudo cp -a "/DATA/pisac/backups/pre-v1.1.0-${STAMP}/ping-api-"*.jar /home/pisac/pisac_prod/ping-api/target/
@@ -342,9 +353,9 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respe
 
 ---
 
-## 6. Sección Reservada — Anexos Pendientes (`intent-004` a `intent-008`)
+## 6. Sección Reservada — Anexos Confirmados y Pendientes (`intent-004` a `intent-009`)
 
-> Esta sección se irá completando conforme cada `spec-004`..`spec-008` sea aprobada, implementada y verificada sobre `release/v1.1.0`. **No ejecutar en producción hasta que el ítem pase a estado `CONFIRMADO`.**
+> Esta sección consolida los anexos de `spec-004`..`spec-009` verificados sobre `release/v1.1.0`. **No ejecutar en producción un ítem hasta que pase a estado `CONFIRMADO`.**
 
 - **`[CONFIRMADO — spec-004]` `intent-004` — SECOM v1 Descubrimiento y Filtros PostGIS (`V11-06..08`):**
   1. **Variables opcionales en `ping-api/.env`** (tienen valores por defecto seguros `8192` / `500` si se omiten):
@@ -444,5 +455,23 @@ Aplicable de inmediato si falla cualquier punto crítico del *smoke test* (respe
     - `shnve/ping-web` (`release/v1.1.0`, Run `#3`, commit `736789d`, `3m 42s`) -> en verde + artefacto **`ping-web-sbom-cyclonedx`** (`bom.json`).
     - `shnve/pisac` (`main`, Run `#3`, commit `31b92b9`, `25s`) -> en verde (`Secret Scan & Submodule Hygiene`).
   - Antes de ejecutar el corte final (`intent-008`), conservar archivados ambos artefactos `bom.json` del release candidato.
-- **`[PENDIENTE]` `intent-008` — Certificación Externa S-100/SECOM, Documentación y Corte `v1.1.0` (`V11-10`, `V11-20..22`):**
-  - Validación final con verificador `SECOMLib` / **BLUEMAP**, sincronización con `docs-internos` (`Manual_Instalacion_Produccion_PISAC.md`, `Respaldos_PISAC.md` con `age -pq`), `CHANGELOG.md` (EUPL v1.2 Art. 5) y secuencia supervisada de `git merge` a `main` + tags anotados `v1.1.0`.
+- **`[CONFIRMADO — spec-008]` `intent-008` — Certificación Externa S-100/SECOM, Documentación y Corte `v1.1.0` (`V11-10`, `V11-20..22`):**
+  - Suite automatizada `S100SecomCertificationTest` verificada sobre `MockMvc` + `SECOMLib` (contratos `/v1/ping`, `/v1/capability`, `/v1/object/summary`, `/v1/object`, cadenas X.509 ECDSA P-384 `secp384r1`, firmas `SHA2_384_WITH_ECDSA` y `SHA384withECDSA`, `<XC:version>2.0.0</XC:version>` e `<XC:issueDate>` en UTC).
+  - Validación visual externa en **BLUEMAP** mediante el extractor ejecutable `ping-api/db/servidor/extraer_s124_bluemap.sh` (`100755`, verifica firmas SECOM y S-100 Parte 15 con `openssl` y entrega `124VE00*.ZIP` listo para abrir en BLUEMAP).
+  - Sincronización completada con `docs-internos` (`Manual_Instalacion_Produccion_PISAC.md`, `Respaldos_PISAC.md` con `age >= 1.3.0 -pq`, guías del *IHO SECOM Support Service* bajo `urn:mrn:iho:`) y `CHANGELOG.md` de atribución **EUPL v1.2 Art. 5** en los tres repositorios, quedando lista la secuencia supervisada de `git merge` a `main` + etiquetas anotadas **`v1.1.0`** tras cerrar CI/SBOM con `spec-009`.
+- **`[CONFIRMADO — spec-009]` `intent-009` — Módulo Administrativo de Distribución Automática por Correo (`PDF` / `S-124` en Inglés):**
+  1. **Verificación post-arranque de la migración Liquibase `distribution_recipient` (`db.schemes-shomar-distribution-recipients.xml`):**
+     ```bash
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+       "SELECT id, filename, exectype FROM databasechangelog WHERE id = 'DB.Schemes.SHOMAR.Distribution.Recipients';"
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c "\d distribution_recipient"
+     docker exec -i ping_api_db psql -U ping-api -d ping-api -c "\d distribution_recipient_serie"
+     ```
+     *(Compatibilidad de Rollback: `distribution_recipient` y `distribution_recipient_serie` son tablas 100 % aditivas sin llaves foráneas entrantes desde `warning` ni `serie`; un rollback del `.jar` a `v1.0.5` valida limpio con `hibernate.ddl-auto=validate` en `< 5 min`).*
+  2. **Verificación de frontera RBAC y operación SMTP / GeoServer WMS local:**
+     ```bash
+     # Sin token -> 403 Forbidden en ambos endpoints administrativos
+     curl -sk -o /dev/null -w "%{http_code}\n" "https://pisac.shn.gob.ve/admin-api/distribution-recipients"
+     curl -sk -o /dev/null -w "%{http_code}\n" "https://pisac.shn.gob.ve/admin-api/distribution-recipients/eligible-series"
+     ```
+     - No requiere variables `.env` nuevas: reutiliza la configuración SMTP institucional existente (`SMTP_HOST=mail.shn.gob.ve`, `SMTP_FROM_DISPLAY_NAME=PISAC - SHOMAR Venezuela`), `ping.cartography` (`http://localhost:8082/geoserver`, grupo `pisac_shn:cartografia_ve_pdf` con *fallback* esquemático automático si GeoServer no respondiera) y el almacén de paquetes S-124 firmados en inglés (`124VE00*E.ZIP`).

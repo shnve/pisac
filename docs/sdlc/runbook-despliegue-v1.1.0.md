@@ -202,10 +202,11 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
 
 1. **Delta Liquibase verificado entre `v1.0.5` (en producción) y `release/v1.1.0` (`spec-001..009`):**
    - En producción (`v1.0.5`) ya se encuentran aplicados tanto `DB.Data.SHOMAR.Institutional_Rebrand` (`db.data-shomar-rebrand.xml`, `v1.0.4`) como `db.schemes-shomar-user-manual-onboarding.xml` (`v1.0.5`), sin edición de ningún *changeset* histórico (paridad MD5 intacta en `databasechangelog`, con `LF` garantizado por `.gitattributes`).
-   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** tres migraciones 100 % aditivas:
+   - `git -C ping-api diff v1.0.5 release/v1.1.0 -- src/main/resources/db/` añade **únicamente** cuatro migraciones 100 % aditivas:
      1. `db.schemes-shomar-secom-spatial-indexes.xml` (`DB.Schemes.SHOMAR.Secom.SpatialAndTemporalIndexes`, introducida en `spec-004`): índices funcionales GiST `ST_Transform(geom, 4326)` y B-tree.
      2. `db.schemes-shomar-signature-audit.xml` (`DB.Schemes.SHOMAR.Secom.S100SignatureAuditLog`, introducida en `spec-005`): tabla independiente *append-only* `s100_signature_audit_log` y sus 3 índices B-tree.
      3. `db.schemes-shomar-distribution-recipients.xml` (`DB.Schemes.SHOMAR.Distribution.Recipients`, introducida en `spec-009`): tablas independientes `distribution_recipient` y `distribution_recipient_serie` (con `ON DELETE CASCADE` e índices B-tree), sin modificar tablas ni tipos de columna existentes (`spring.jpa.hibernate.ddl-auto=validate` valida limpio).
+     4. `db.schemes-shn-bulletins-index.xml` (`DB.Schemes.SHN.Bulletins.PartialPubTimeIndex`, módulo público de Boletines Mensuales y Anuales): índice parcial `idx_warning_bulletin_pubtime` sobre `warning (publication_time DESC, serie_id, status) WHERE status IN ('PUBLISHED', 'CANCELLED') AND publication_time IS NOT NULL` (100 % compatible con rollback `< 5 min` a `v1.0.5`).
    - *(Ver en §6 `intent-004`, `intent-005` e `intent-009` los comandos `psql` de comprobación post-arranque).*
 2. **Compilación y actualización de unidad `systemd` (`spec-002` `A.3`):**
    ```bash
@@ -234,6 +235,12 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
      curl -s -o /dev/null -w "intento ${i}: HTTP %{http_code} (%{size_download} B)\n" \
        -X POST http://127.0.0.1:8080/api/users -H "Content-Type: application/json" -d '{}'
    done
+
+   # Verificar aplicación del 4.º changeset aditivo de Boletines e índice parcial en PostgreSQL
+   docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+     "SELECT id, author, exectype, dateexecuted FROM databasechangelog WHERE id = 'DB.Schemes.SHN.Bulletins.PartialPubTimeIndex';"
+   docker exec -i ping_api_db psql -U ping-api -d ping-api -c \
+     "SELECT indexname FROM pg_indexes WHERE tablename = 'warning' AND indexname = 'idx_warning_bulletin_pubtime';"
    ```
 
 ### 4.2 Frontend `ping-web` (Tokens OIDC en memoria y Silent SSO — `spec-003`)
@@ -288,6 +295,9 @@ GDAL_DOCKER_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-3.8.4@sha256:4826cdfe7c9b3412c4
   - `GET /admin-api/distribution-recipients` y `GET /admin-api/distribution-recipients/eligible-series` responden **`403`** sin token o con usuario `service-user`, y **`200 OK`** con JWT de `functional-admin`.
   - En el portal como `functional-admin`, la vista `/administration/distribution-recipients` carga el catálogo de series con sus indicadores `S-124 + PDF` / `Solo PDF`, bloquea `S124` puro si solo se seleccionan series no elegibles (*Aviso a los Navegantes*) y permite administrar destinatarios activos/inactivos.
   - Al aprobar la publicación (`PUBLISHED`) o cancelación (`CANCELLED`) de un aviso sobre una serie con destinatario activo de prueba, `ping-api` despacha post-commit el correo individual en inglés (`[PISAC - SHOMAR Venezuela] Published: ...` / `CANCELLED: ...`, pie legal SOLAS en inglés y logo `cid:pisac-logo`) adjuntando el Boletín PDF en inglés y/o `124VE00*E.ZIP` en `PUBLISHED`, y exclusivamente `*_CANCELLED.pdf` (sin `.ZIP` antiguo) en `CANCELLED`.
+- [ ] **Boletines Mensuales y Anuales Públicos (`/bulletins` y `/api/bulletins/*`):**
+  - El changeset `DB.Schemes.SHN.Bulletins.PartialPubTimeIndex` figura como `EXECUTED` en `databasechangelog` y existe el índice parcial `idx_warning_bulletin_pubtime` sobre `warning`.
+  - `curl -fsS -o /dev/null -w "%{http_code}\n" https://pisac.shn.gob.ve/bulletins` y `curl -fsS https://pisac.shn.gob.ve/api/bulletins/periods` responden **`200 OK`**, y `curl -sk -o /dev/null -w "%{http_code}\n" "https://pisac.shn.gob.ve/api/bulletins/items?year=2026&status=DRAFT"` responde **`400`** (bloqueo estricto de estados internos).
 - [ ] **Identidad institucional `SHOMAR` (`v1.0.4`):**
   - Encabezado, pie de página, Swagger (`/swagger-ui/`), tema de login Keycloak y remitente de correos muestran `SHOMAR`, manteniendo los dominios `@shn.gob.ve` y metadatos técnicos S-100/S-124 intactos.
 - [ ] **GeoServer `3.0.2` con *workspace* real (`pisac_shn`) y puerto interno de `192.168.2.183` (`spec-006` Etapa 3C):**
